@@ -1,0 +1,10 @@
+{
+  "identifier": "io.github.mmegane.grocery-sorter",
+  "name": "Grocery Sorter",
+  "content_type": "SN|Component",
+  "area": "editor-editor",
+  "version": "1.0.0",
+  "description": "Sort a grocery list by store department. English and Swedish, with your own category order.",
+  "url": "https://mmegane.github.io/grocery-sorter/index.html",
+  "latest_url": "https://mmegane.github.io/grocery-sorter/ext.json"
+}

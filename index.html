@@ -1,0 +1,1030 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  Grocery Sorter: a Standard Notes editor plugin.
+  Sorts a grocery list by store department (English + Swedish) in an order you choose.
+  Everything runs locally in this page: no network requests, no analytics.
+
+  Contains @standardnotes/component-relay (AGPL-3.0, Standard Notes Ltd).
+  This combined work is therefore distributed under AGPL-3.0-or-later; see LICENSE.
+  The readable source of everything except the relay bundle is in the <script> blocks below.
+-->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Grocery Sorter</title>
+<style>
+  :root {
+    /* Fallbacks when the page runs outside Standard Notes. Inside it, the user's theme wins. */
+    --d-bg: #ffffff; --d-fg: #19191c; --d-panel: #f4f5f7; --d-line: #dfe1e4;
+    --d-muted: #6b6f77; --d-accent: #086dd6; --d-on: #ffffff; --d-danger: #cc2128;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --d-bg: #16181b; --d-fg: #e9eaec; --d-panel: #202328; --d-line: #2f333a;
+      --d-muted: #9399a3; --d-accent: #4a9df0; --d-on: #0b0c0e; --d-danger: #ff6b70;
+    }
+  }
+  :root {
+    --bg: var(--sn-stylekit-background-color, var(--d-bg));
+    --fg: var(--sn-stylekit-foreground-color, var(--d-fg));
+    --panel: var(--sn-stylekit-contrast-background-color, var(--d-panel));
+    --line: var(--sn-stylekit-border-color, var(--d-line));
+    --muted: var(--sn-stylekit-neutral-color, var(--d-muted));
+    --accent: var(--sn-stylekit-info-color, var(--d-accent));
+    --on-accent: var(--sn-stylekit-info-contrast-color, var(--d-on));
+    --danger: var(--sn-stylekit-danger-color, var(--d-danger));
+    --r: var(--sn-stylekit-general-border-radius, 4px);
+    --font: var(--sn-stylekit-sans-serif-font, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 15px/1.45 var(--font);
+    -webkit-text-size-adjust: 100%; overflow: hidden;
+  }
+  .app { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+
+  .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .grow { flex: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 40px; padding: 0 14px;
+    border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--panel); color: var(--fg);
+    font: inherit; font-weight: 600; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn.warn { border-color: var(--danger); color: var(--danger); }
+  .btn svg { flex: none; }
+
+  .btn:focus-visible, .icon:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+
+  textarea {
+    flex: 1; min-height: 0; width: 100%; margin: 0; resize: none;
+    border: 0; outline: 0; padding: 14px 16px 20px;
+    background: transparent; color: var(--fg);
+    font-family: var(--font); font-size: 16px; line-height: 1.6;
+    tab-size: 4;
+  }
+  textarea::placeholder { color: var(--muted); }
+  textarea:disabled { opacity: .55; }
+
+  .status {
+    flex: none; display: flex; align-items: center; min-height: 32px;
+    padding: 6px 16px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px;
+  }
+
+  .status .link {
+    margin-left: 10px; padding: 6px 4px; border: 0; background: none; color: var(--accent);
+    font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; touch-action: manipulation;
+  }
+  .status .link[hidden] { display: none; }
+
+  .strip { flex: none; max-height: 42%; overflow: auto; padding: 10px 12px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .strip[hidden] { display: none; }
+  .strip p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .strip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .strip li { display: flex; align-items: center; gap: 10px; }
+  .strip .item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  select {
+    min-height: 40px; max-width: 58%; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--bg); color: var(--fg); font: inherit; font-size: 16px;
+  }
+
+  /* Category order sheet */
+  .sheet { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); }
+  .sheet[hidden] { display: none; }
+  .sheet-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+  .sheet-head h1 { flex: 1; margin: 0; font-size: 16px; font-weight: 700; }
+  .sheet-body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; padding: 12px 12px 28px; }
+  .help { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+
+  .cats { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .cats li { display: flex; align-items: center; min-height: 48px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .cats li:last-child { border-bottom: 0; }
+  .cats li.dragging { position: relative; z-index: 1; background: var(--panel); box-shadow: 0 4px 16px rgba(0, 0, 0, .22); }
+  .grip { flex: none; align-self: stretch; width: 44px; display: grid; place-items: center; color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .name { flex: 1; min-width: 0; padding: 8px 0; }
+  .count { min-width: 2ch; margin-right: 6px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .icon {
+    flex: none; width: 40px; height: 40px; display: grid; place-items: center;
+    border: 0; border-radius: var(--r); background: transparent; color: var(--fg);
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
+  .icon:hover:not(:disabled) { background: var(--panel); }
+  .icon:disabled { opacity: .25; cursor: default; }
+
+  .opts { margin-top: 22px; display: grid; gap: 2px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .row.check { justify-content: flex-start; cursor: pointer; }
+  .row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="bar">
+    <button class="btn primary" id="sortBtn" type="button">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg>
+      <span data-i="sort"></span>
+    </button>
+    <button class="btn" id="undoBtn" type="button" data-i="undo" disabled></button>
+    <span class="grow"></span>
+    <button class="btn" id="catBtn" type="button" aria-haspopup="dialog" aria-expanded="false" data-i="categories"></button>
+  </div>
+
+  <section class="strip" id="unknown" hidden>
+    <p data-i="unknownIntro"></p>
+    <ul id="unkList"></ul>
+  </section>
+
+  <textarea id="text" spellcheck="false" autocapitalize="sentences" data-ip="placeholder" disabled></textarea>
+  <div class="status"><span id="status" role="status" aria-live="polite"></span><button class="link" id="demoBtn" type="button" hidden></button></div>
+
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+    <div class="sheet-head">
+      <h1 id="sheetTitle" data-i="orderTitle"></h1>
+      <button class="btn primary" id="doneBtn" type="button" data-i="done"></button>
+    </div>
+    <div class="sheet-body">
+      <p class="help" data-i="orderHelp"></p>
+      <ul class="cats" id="cats"></ul>
+      <div class="opts">
+        <label class="row"><span data-i="optLang"></span>
+          <select id="langSel"><option value="auto" data-i="langAuto"></option><option value="en">English</option><option value="sv">Svenska</option></select>
+        </label>
+        <label class="row check"><input type="checkbox" id="headsChk"><span data-i="optHeads"></span></label>
+        <label class="row check"><input type="checkbox" id="azChk"><span data-i="optAz"></span></label>
+      </div>
+      <div class="actions">
+        <button class="btn" id="resetBtn" type="button"></button>
+        <button class="btn" id="forgetBtn" type="button"></button>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+!function(e,t){"object"==typeof exports&&"object"==typeof module?module.exports=t():"function"==typeof define&&define.amd?define("ComponentRelay",[],t):"object"==typeof exports?exports.ComponentRelay=t():e.ComponentRelay=t()}(self,(function(){return(()=>{"use strict";var e={d:(t,s)=>{for(var n in s)e.o(s,n)&&!e.o(t,n)&&Object.defineProperty(t,n,{enumerable:!0,get:s[n]})},o:(e,t)=>Object.prototype.hasOwnProperty.call(e,t)},t={};let s,n,i,o;var a;e.d(t,{default:()=>w}),function(e){e.SetSize="set-size",e.StreamItems="stream-items",e.StreamContextItem="stream-context-item",e.SaveItems="save-items",e.SelectItem="select-item",e.AssociateItem="associate-item",e.DeassociateItem="deassociate-item",e.ClearSelection="clear-selection",e.CreateItem="create-item",e.CreateItems="create-items",e.DeleteItems="delete-items",e.SetComponentData="set-component-data",e.InstallLocalComponent="install-local-component",e.ToggleActivateComponent="toggle-activate-component",e.RequestPermissions="request-permissions",e.PresentConflictResolution="present-conflict-resolution",e.DuplicateItem="duplicate-item",e.ComponentRegistered="component-registered",e.ActivateThemes="themes",e.Reply="reply",e.SaveSuccess="save-success",e.SaveError="save-error",e.ThemesActivated="themes-activated",e.KeyDown="key-down",e.KeyUp="key-up",e.Click="click"}(s||(s={})),function(e){e[e.Web=1]="Web",e[e.Desktop=2]="Desktop",e[e.Mobile=3]="Mobile"}(n||(n={})),function(e){e.Any="*",e.Item="SF|Item",e.RootKey="SN|RootKey|NoSync",e.ItemsKey="SN|ItemsKey",e.EncryptedStorage="SN|EncryptedStorage",e.Note="Note",e.Tag="Tag",e.SmartTag="SN|SmartTag",e.Component="SN|Component",e.Editor="SN|Editor",e.ActionsExtension="Extension",e.UserPrefs="SN|UserPreferences",e.HistorySession="SN|HistorySession",e.Theme="SN|Theme",e.Mfa="SF|MFA",e.ServerExtension="SF|Extension",e.FilesafeCredentials="SN|FileSafe|Credentials",e.FilesafeFileMetadata="SN|FileSafe|FileMetadata",e.FilesafeIntegration="SN|FileSafe|Integration",e.ExtensionRepo="SN|ExtensionRepo"}(i||(i={})),function(e){e.Pinned="pinned",e.Archived="archived",e.Locked="locked",e.UserModifiedDate="client_updated_at",e.DefaultEditor="defaultEditor",e.MobileRules="mobileRules",e.NotAvailableOnMobile="notAvailableOnMobile",e.MobileActive="mobileActive",e.LastSize="lastSize",e.PrefersPlainEditor="prefersPlainEditor",e.ComponentInstallError="installError"}(o||(o={}));var r=new Uint8Array(16);function c(){if(!a&&!(a="undefined"!=typeof crypto&&crypto.getRandomValues&&crypto.getRandomValues.bind(crypto)||"undefined"!=typeof msCrypto&&"function"==typeof msCrypto.getRandomValues&&msCrypto.getRandomValues.bind(msCrypto)))throw new Error("crypto.getRandomValues() not supported. See https://github.com/uuidjs/uuid#getrandomvalues-not-supported");return a(r)}const m=/^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000)$/i,l=function(e){return"string"==typeof e&&m.test(e)};for(var d=[],h=0;h<256;++h)d.push((h+256).toString(16).substr(1));const p=function(e,t,s){var n=(e=e||{}).random||(e.rng||c)();if(n[6]=15&n[6]|64,n[8]=63&n[8]|128,t){s=s||0;for(var i=0;i<16;++i)t[s+i]=n[i];return t}return function(e){var t=arguments.length>1&&void 0!==arguments[1]?arguments[1]:0,s=(d[e[t+0]]+d[e[t+1]]+d[e[t+2]]+d[e[t+3]]+"-"+d[e[t+4]]+d[e[t+5]]+"-"+d[e[t+6]]+d[e[t+7]]+"-"+d[e[t+8]]+d[e[t+9]]+"-"+d[e[t+10]]+d[e[t+11]]+d[e[t+12]]+d[e[t+13]]+d[e[t+14]]+d[e[t+15]]).toLowerCase();if(!l(s))throw TypeError("Stringified UUID is invalid");return s}(n)},u=e=>{var t;const s={[n.Web]:"web",[n.Desktop]:"desktop",[n.Mobile]:"mobile"};return null!==(t=s[e])&&void 0!==t?t:s[n.Web]},v=e=>null!=e,g=()=>{};class f{static get isSupported(){return!(!window.console&&!console)}static get info(){return f.isSupported&&this.enabled?console.log.bind(console):g}static get error(){return f.isSupported?console.error.bind(console):g}}var y,S,b,I;function k(e,t){var s=Object.keys(e);if(Object.getOwnPropertySymbols){var n=Object.getOwnPropertySymbols(e);t&&(n=n.filter((function(t){return Object.getOwnPropertyDescriptor(e,t).enumerable}))),s.push.apply(s,n)}return s}function E(e){for(var t=1;t<arguments.length;t++){var s=null!=arguments[t]?arguments[t]:{};t%2?k(Object(s),!0).forEach((function(t){C(e,t,s[t])})):Object.getOwnPropertyDescriptors?Object.defineProperties(e,Object.getOwnPropertyDescriptors(s)):k(Object(s)).forEach((function(t){Object.defineProperty(e,t,Object.getOwnPropertyDescriptor(s,t))}))}return e}function C(e,t,s){return t in e?Object.defineProperty(e,t,{value:s,enumerable:!0,configurable:!0,writable:!0}):e[t]=s,e}(S="enabled")in(y=f)?Object.defineProperty(y,S,{value:false,enumerable:!0,configurable:!0,writable:!0}):y[S]=false,function(e){e.Component="component"}(b||(b={})),function(e){e.Shift="Shift",e.Ctrl="Control",e.Meta="Meta"}(I||(I={}));class w{constructor(e){if(C(this,"contentWindow",void 0),C(this,"initialPermissions",void 0),C(this,"onReadyCallback",void 0),C(this,"component",{activeThemes:[],acceptsThemes:!0}),C(this,"sentMessages",[]),C(this,"messageQueue",[]),C(this,"lastStreamedItem",void 0),C(this,"pendingSaveItems",void 0),C(this,"pendingSaveTimeout",void 0),C(this,"pendingSaveParams",void 0),C(this,"coallesedSaving",!0),C(this,"coallesedSavingDelay",250),C(this,"messageHandler",void 0),C(this,"keyDownEventListener",void 0),C(this,"keyUpEventListener",void 0),C(this,"clickEventListener",void 0),C(this,"onThemesChangeCallback",void 0),C(this,"concernTimeouts",[]),!e||!e.targetWindow)throw new Error("contentWindow must be a valid Window object.");this.contentWindow=e.targetWindow,this.processParameters(e),this.registerMessageHandler(),this.registerKeyboardEventListeners(),this.registerMouseEventListeners()}processParameters(e){var t;const{initialPermissions:s,options:n,onReady:i,onThemesChange:o}=e;var a;s&&s.length>0&&(this.initialPermissions=s),v(null==n?void 0:n.coallesedSaving)&&(this.coallesedSaving=n.coallesedSaving),v(null==n?void 0:n.coallesedSavingDelay)&&(this.coallesedSavingDelay=n.coallesedSavingDelay),v(null==n?void 0:n.acceptsThemes)&&(this.component.acceptsThemes=null===(a=null==n?void 0:n.acceptsThemes)||void 0===a||a),v(i)&&(this.onReadyCallback=i),v(o)&&(this.onThemesChangeCallback=o),f.enabled=null!==(t=null==n?void 0:n.debug)&&void 0!==t&&t}deinit(){this.onReadyCallback=void 0,this.component={acceptsThemes:!0,activeThemes:[]},this.messageQueue=[],this.sentMessages=[],this.lastStreamedItem=void 0,this.pendingSaveItems=void 0,this.pendingSaveTimeout=void 0,this.pendingSaveParams=void 0,this.messageHandler&&(this.contentWindow.document.removeEventListener("message",this.messageHandler),this.contentWindow.removeEventListener("message",this.messageHandler)),this.keyDownEventListener&&this.contentWindow.removeEventListener("keydown",this.keyDownEventListener),this.keyUpEventListener&&this.contentWindow.removeEventListener("keyup",this.keyUpEventListener),this.clickEventListener&&this.contentWindow.removeEventListener("click",this.clickEventListener)}registerMessageHandler(){this.messageHandler=e=>{if(f.info("Components API Message received:",e.data),document.referrer&&new URL(document.referrer).origin!==new URL(e.origin).origin)return;const{data:t}=e,n=(e=>{if("string"!=typeof e)return!1;try{const t=JSON.parse(e),s=Object.prototype.toString.call(t);return"[object Object]"===s||"[object Array]"===s}catch(e){return!1}})(t)?JSON.parse(t):t;if(n){if(void 0===this.component.origin&&n.action===s.ComponentRegistered)this.component.origin=e.origin;else if(e.origin!==this.component.origin)return;this.handleMessage(n)}else f.error("Invalid data received. Skipping...")},this.contentWindow.document.addEventListener("message",this.messageHandler,!1),this.contentWindow.addEventListener("message",this.messageHandler,!1),f.info("Waiting for messages...")}registerKeyboardEventListeners(){this.keyDownEventListener=e=>{f.info("A key has been pressed: ".concat(e.key)),e.ctrlKey?this.keyDownEvent(I.Ctrl):e.shiftKey?this.keyDownEvent(I.Shift):(e.metaKey||"Meta"===e.key)&&this.keyDownEvent(I.Meta)},this.keyUpEventListener=e=>{f.info("A key has been released: ".concat(e.key)),"Control"===e.key?this.keyUpEvent(I.Ctrl):"Shift"===e.key?this.keyUpEvent(I.Shift):"Meta"===e.key&&this.keyUpEvent(I.Meta)},this.contentWindow.addEventListener("keydown",this.keyDownEventListener,!1),this.contentWindow.addEventListener("keyup",this.keyUpEventListener,!1)}registerMouseEventListeners(){this.clickEventListener=e=>{f.info("A click has been performed."),this.mouseClickEvent()},this.contentWindow.addEventListener("click",this.clickEventListener,!1)}handleMessage(e){switch(e.action){case s.ComponentRegistered:this.component.sessionKey=e.sessionKey,e.componentData&&(this.component.data=e.componentData),this.onReady(e.data),f.info("Component successfully registered with payload:",e);break;case s.ActivateThemes:this.activateThemes(e.data.themes);break;default:{var t,n;if(!e.original)return;const s=null===(t=this.sentMessages)||void 0===t?void 0:t.filter((t=>{var s;return t.messageId===(null===(s=e.original)||void 0===s?void 0:s.messageId)}))[0];if(!s){const e=this.contentWindow.document.title,t=("The extension '".concat(e,"' is attempting to communicate with Standard Notes, ")+"but an error is preventing it from doing so. Please restart this extension and try again.").replace("  "," ");return void f.info(t)}null==s||null===(n=s.callback)||void 0===n||n.call(s,e.data);break}}}onReady(e){this.component.environment=e.environment,this.component.platform=e.platform,this.component.uuid=e.uuid,this.initialPermissions&&this.initialPermissions.length>0&&this.requestPermissions(this.initialPermissions);for(const e of this.messageQueue)this.postMessage(e.action,e.data,e.callback);this.messageQueue=[],f.info("Data passed to onReady:",e),this.activateThemes(e.activeThemeUrls||[]),this.postMessage(s.ThemesActivated,{}),this.onReadyCallback&&this.onReadyCallback()}getSelfComponentUUID(){return this.component.uuid}isRunningInDesktopApplication(){return this.component.environment===u(n.Desktop)}isRunningInMobileApplication(){return this.component.environment===u(n.Mobile)}getComponentDataValueForKey(e){if(this.component.data)return this.component.data[e]}setComponentDataValueForKey(e,t){if(!this.component.data)throw new Error("The component has not been initialized.");if(!e||e&&0===e.length)throw new Error("The key for the data value should be a valid string.");this.component.data=E(E({},this.component.data),{},{[e]:t}),this.postMessage(s.SetComponentData,{componentData:this.component.data})}clearComponentData(){this.component.data={},this.postMessage(s.SetComponentData,{componentData:this.component.data})}postMessage(e,t,s){if(!this.component.sessionKey)return void this.messageQueue.push({action:e,data:t,api:b.Component,callback:s});const n={action:e,data:t,messageId:this.generateUUID(),sessionKey:this.component.sessionKey,api:b.Component},i=JSON.parse(JSON.stringify(n));let o;i.callback=s,this.sentMessages.push(i),o=this.isRunningInMobileApplication()?JSON.stringify(n):n,f.info("Posting message:",o),this.contentWindow.parent.postMessage(o,this.component.origin)}requestPermissions(e,t){this.postMessage(s.RequestPermissions,{permissions:e},(()=>{t&&t()}))}activateThemes(){let e=arguments.length>0&&void 0!==arguments[0]?arguments[0]:[];if(!this.component.acceptsThemes)return;f.info("Incoming themes:",e);const{activeThemes:t}=this.component;if(t&&t.sort().toString()==e.sort().toString())return;let s=e;const n=[];for(const i of t)e.includes(i)?s=s.filter((e=>e!==i)):n.push(i);f.info("Deactivating themes:",n),f.info("Activating themes:",s);for(const e of n)this.deactivateTheme(e);this.component.activeThemes=e;for(const e of s){if(!e)continue;const t=this.contentWindow.document.createElement("link");t.id=btoa(e),t.href=e,t.type="text/css",t.rel="stylesheet",t.media="screen,print",t.className="custom-theme",this.contentWindow.document.getElementsByTagName("head")[0].appendChild(t)}this.onThemesChangeCallback&&this.onThemesChangeCallback()}themeElementForUrl(e){return Array.from(this.contentWindow.document.getElementsByClassName("custom-theme")).slice().find((t=>t.id==btoa(e)))}deactivateTheme(e){const t=this.themeElementForUrl(e);t&&t.parentNode&&(t.setAttribute("disabled","true"),t.parentNode.removeChild(t))}generateUUID(){return p()}get platform(){return this.component.platform}get environment(){return this.component.environment}streamItems(e,t){this.postMessage(s.StreamItems,{content_types:e},(e=>{t(e.items)}))}streamContextItem(e){this.postMessage(s.StreamContextItem,{},(t=>{const{item:s}=t;(!this.lastStreamedItem||this.lastStreamedItem.uuid!==s.uuid)&&this.pendingSaveTimeout&&(clearTimeout(this.pendingSaveTimeout),this.performSavingOfItems(this.pendingSaveParams),this.pendingSaveTimeout=void 0,this.pendingSaveParams=void 0),this.lastStreamedItem=s,e(this.lastStreamedItem)}))}selectItem(e){this.postMessage(s.SelectItem,{item:this.jsonObjectForItem(e)})}clearSelection(){this.postMessage(s.ClearSelection,{content_type:i.Tag})}createItem(e,t){this.postMessage(s.CreateItem,{item:this.jsonObjectForItem(e)},(e=>{let{item:s}=e;!s&&e.items&&e.items.length>0&&(s=e.items[0]),this.associateItem(s),t&&t(s)}))}createItems(e,t){const n=e.map((e=>this.jsonObjectForItem(e)));this.postMessage(s.CreateItems,{items:n},(e=>{t&&t(e.items)}))}associateItem(e){this.postMessage(s.AssociateItem,{item:this.jsonObjectForItem(e)})}deassociateItem(e){this.postMessage(s.DeassociateItem,{item:this.jsonObjectForItem(e)})}deleteItem(e,t){this.deleteItems([e],t)}deleteItems(e,t){const n={items:e.map((e=>this.jsonObjectForItem(e)))};this.postMessage(s.DeleteItems,n,(e=>{t&&t(e)}))}sendCustomEvent(e,t,s){this.postMessage(e,t,(e=>{s&&s(e)}))}saveItem(e,t){let s=arguments.length>2&&void 0!==arguments[2]&&arguments[2];this.saveItems([e],t,s)}saveItemWithPresave(e,t,s){this.saveItemsWithPresave([e],t,s)}saveItemsWithPresave(e,t,s){this.saveItems(e,s,!1,t)}performSavingOfItems(e){let{items:t,presave:n,callback:i}=e;const o=setTimeout((()=>{this.concernTimeouts.forEach((e=>clearTimeout(e))),alert("This editor is unable to communicate with Standard Notes. Your changes may not be saved. Please backup your changes, then restart the application and try again.")}),5e3);this.concernTimeouts.push(o),n&&n();const a=[];for(const e of t)a.push(this.jsonObjectForItem(e));this.postMessage(s.SaveItems,{items:a},(()=>{this.concernTimeouts.forEach((e=>clearTimeout(e))),null==i||i()}))}saveItems(e,t){let s=arguments.length>2&&void 0!==arguments[2]&&arguments[2],n=arguments.length>3?arguments[3]:void 0;if(this.pendingSaveItems||(this.pendingSaveItems=[]),this.coallesedSaving&&!s){this.pendingSaveTimeout&&clearTimeout(this.pendingSaveTimeout);const s=e.map((e=>e.uuid)),i=this.pendingSaveItems.filter((e=>!s.includes(e.uuid)));this.pendingSaveItems=i.concat(e),this.pendingSaveParams={items:this.pendingSaveItems,presave:n,callback:t},this.pendingSaveTimeout=setTimeout((()=>{this.performSavingOfItems(this.pendingSaveParams),this.pendingSaveItems=[],this.pendingSaveTimeout=void 0,this.pendingSaveParams=null}),this.coallesedSavingDelay)}else this.performSavingOfItems({items:e,presave:n,callback:t})}setSize(e,t){this.postMessage(s.SetSize,{type:"container",width:e,height:t})}keyDownEvent(e){this.postMessage(s.KeyDown,{keyboardModifier:e})}keyUpEvent(e){this.postMessage(s.KeyUp,{keyboardModifier:e})}mouseClickEvent(){this.postMessage(s.Click,{})}jsonObjectForItem(e){const t=Object.assign({},e);return t.children=null,t.parent=null,t}getItemAppDataValue(e,t){var s,n;return null==e||null===(s=e.content)||void 0===s||null===(n=s.appData)||void 0===n?void 0:n["org.standardnotes.sn"][t]}}return t.default})()}));
+</script>
+<script>
+/* Grocery Sorter engine: categories, keyword dictionary (English + Swedish),
+   classifier and sorter. Pure functions, no DOM access.
+
+   Dictionary syntax (comma separated):
+     word        matches the word itself, its inflections, Swedish compound
+                 endings (havremjölk -> mjölk) and word beginnings (bananer -> banan)
+     =word       exact word or plain inflection only (no compound / prefix matching)
+     ^word       short stem that may also start a compound (laxfilé -> lax)
+     !word       strong hint, outranks ordinary matches (e.g. "!frozen")
+     two words   phrase, matched as whole words
+*/
+(function (root) {
+  'use strict';
+
+  var CATS = [
+    { id: 'produce',   en: 'Fruit & vegetables',      sv: 'Frukt & grönt' },
+    { id: 'bakery',    en: 'Bread & bakery',          sv: 'Bröd & bageri' },
+    { id: 'meat',      en: 'Meat & poultry',          sv: 'Kött & fågel' },
+    { id: 'fish',      en: 'Fish & seafood',          sv: 'Fisk & skaldjur' },
+    { id: 'deli',      en: 'Deli & cold cuts',        sv: 'Chark & pålägg' },
+    { id: 'dairy',     en: 'Dairy & eggs',            sv: 'Mejeri & ägg' },
+    { id: 'frozen',    en: 'Frozen',                  sv: 'Fryst' },
+    { id: 'pantry',    en: 'Pantry & canned goods',   sv: 'Skafferi & konserver' },
+    { id: 'spices',    en: 'Spices & baking',         sv: 'Kryddor & bakning' },
+    { id: 'breakfast', en: 'Breakfast, coffee & tea', sv: 'Frukost, kaffe & te' },
+    { id: 'snacks',    en: 'Snacks, nuts & sweets',   sv: 'Snacks, nötter & godis' },
+    { id: 'drinks',    en: 'Drinks',                  sv: 'Drycker' },
+    { id: 'household', en: 'Household & cleaning',    sv: 'Hushåll & städ' },
+    { id: 'care',      en: 'Personal care & baby',    sv: 'Hygien & barn' },
+    { id: 'pets',      en: 'Pets',                    sv: 'Husdjur' },
+    { id: 'other',     en: 'Other',                   sv: 'Övrigt' }
+  ];
+
+  var WORDS = {
+    produce: {
+      en: 'spring greens, mixed salad, banana, apple, =pear, orange, tangerine, mandarin, clementine, satsuma, lemon, =lime, grapefruit, grape, ' +
+          'melon, watermelon, pineapple, mango, avocado, kiwi, peach, nectarine, =plum, apricot, cherry, cherries, ' +
+          'strawberr, blueberr, raspberr, blackberr, cranberr, berries, =fig, pomegranate, papaya, rhubarb, tomato, ' +
+          'cucumber, bell pepper, red pepper, green pepper, yellow pepper, peppers, lettuce, iceberg, romaine, rocket, ' +
+          'arugula, spinach, kale, chard, cabbage, cauliflower, broccoli, brussels sprouts, asparagus, celery, parsnip, ' +
+          'beetroot, =beet, carrot, potato, sweet potato, onion, shallot, garlic, garlic cloves, garlic clove, leek, ' +
+          'spring onion, scallion, ginger, chilli, chili, courgette, zucchini, aubergine, eggplant, corn on the cob, ' +
+          'green beans, mushroom, champignon, chanterelle, fennel, artichoke, bok choy, pak choi, parsley, =dill, ' +
+          'coriander, cilantro, basil, chives, =mint, herbs, sprouts, pumpkin, butternut, fruit, vegetable, veggies, ' +
+          'salad, lemongrass, radish, turnip, swede, kohlrabi, okra, endive, fruit salad',
+      sv: 'majs på kolv, banan, äpple, päron, apelsin, mandarin, clementin, citron, =lime, grapefrukt, vindruv, druv, melon, ' +
+          'vattenmelon, ananas, mango, avokado, kiwi, persik, nektarin, plommon, aprikos, körsbär, jordgubb, blåbär, ' +
+          'hallon, björnbär, lingon, krusbär, vinbär, fikon, granatäpple, passionsfrukt, papaya, rabarber, tomat, ' +
+          'körsbärstomat, gurk, paprik, paprika, röd paprika, gul paprika, grön paprika, orange paprika, sallad, salladsmix, isbergssallad, romansallad, rucola, ruccola, ' +
+          'spenat, mangold, grönkål, kål, vitkål, rödkål, spetskål, blomkål, broccoli, brysselkål, sparris, selleri, ' +
+          'stjälkselleri, rotselleri, palsternacka, rödbet, morot, morött, potatis, sötpotatis, lök, lökar, gul lök, ' +
+          'rödlök, vitlök, purjolök, salladslök, schalottenlök, vårlök, ingefära, chili, squash, zucchini, aubergine, ' +
+          'majskolv, äggplanta, haricots verts, gröna bönor, sockerärtor, champinjon, =svamp, kantarell, shiitake, fänkål, ' +
+          'kronärtskocka, pak choi, persilja, =dill, koriander, basilika, gräslök, mynta, groddar, pumpa, butternut, ' +
+          'frukt, grönsak, rotfrukt, rotsak, citrongräs, rädis, rättika, kålrot, kålrabbi, okra, endiv, bladsallad, ' +
+          'babyspenat, örter, fruktsallad, pepparrot'
+    },
+    bakery: {
+      en: 'mince pies, =loaf, loaves, seeded loaf, bread, baguette, ciabatta, sourdough, =bun, burger buns, hamburger buns, hot dog buns, bagel, croissant, ' +
+          'pastry, pastries, muffin, scone, pita, pitta, naan, flatbread, toast, english muffin, cake, donut, ' +
+          'doughnut, cinnamon roll, cinnamon bun, pizza base, pizza dough, brioche, crumpet, danish pastry, brownie, ' +
+          'crispbread, =roll, rye bread',
+      sv: 'pizzadeg, =wasa, =pågen, bröd, limpa, limpor, fralla, frallor, baguette, ciabatta, focaccia, surdeg, tunnbröd, knäckebröd, ' +
+          'hamburgerbröd, korvbröd, pitabröd, naan, =bulle, =bullar, kanelbulle, kanelbullar, kardemummabulle, ' +
+          'kardemummabullar, vetebulle, vetebullar, croissant, wienerbröd, tårta, bakelse, muffin, semla, semlor, ' +
+          'kringla, toast, toastbröd, rostat bröd, formfranska, scones, bagel, pizzabotten, tårtbotten, brioche, ' +
+          'sockerkaka, lussekatt'
+    },
+    meat: {
+      en: 'meat, beef, ground beef, minced beef, minced meat, mince, steak, sirloin, ribeye, pork, pork chop, ' +
+          '=chops, =ribs, spare ribs, lamb, veal, chicken, chicken breast, chicken thigh, chicken thighs, drumsticks, ' +
+          '=wings, turkey, duck, venison, burger, hamburger, meatballs, =roast, brisket, liver, ground turkey, ' +
+          'ground pork, ground lamb, stew meat, pulled pork',
+      sv: 'skinkstek, kött, nötkött, nötfärs, köttfärs, blandfärs, fläskfärs, kycklingfärs, lammfärs, kalkonfärs, =färs, ' +
+          'högrev, entrecôte, oxfilé, ryggbiff, biff, fläsk, fläskfilé, fläskkarré, karré, kotlett, revben, ' +
+          'revbensspjäll, kassler, kyckling, kycklingfilé, kycklingbröst, kycklinglår, kycklingvingar, ' +
+          'kycklingklubbor, kalkon, =anka, ankbröst, lamm, lammkött, viltkött, älgkött, hjort, renkött, köttbullar, ' +
+          'köttbulle, gulaschkött, grytbitar, =stek, oxstek, fläskstek, lammstek, kalvstek, julstek, hamburgare, burgare, =lever, ytterfilé, ' +
+          'innerfilé, flankstek, =bog, pulled pork, kebabkött, grillspett, oxkind'
+    },
+    fish: {
+      en: 'crab meat, crab sticks, fish, salmon, =cod, haddock, trout, herring, mackerel, seafood, shrimp, prawn, =crab, lobster, mussels, ' +
+          'oysters, squid, scallops, smoked salmon, fish fillet, sea bass, halibut, plaice, pollock, calamari, ' +
+          'crayfish, swordfish',
+      sv: 'löjrom, stenbitsrom, forellrom, krabbklor, krabbkött, fisk, ^lax, torsk, =sej, kolja, rödspätta, sill, strömming, makrill, röding, öring, gös, abborre, gädda, ' +
+          'havskatt, skaldjur, räkor, räka, krabba, krabbor, kräftor, kräftstjärtar, hummer, musslor, ostron, ' +
+          'bläckfisk, gravad lax, gravlax, rökt lax, surströmming, fiskfilé, kammusslor, pangasius, tilapia, ' +
+          'hälleflundra, piggvar, lutfisk, sushi'
+    },
+    deli: {
+      en: 'houmous, tofu, tempeh, quorn, veggie burger, chicken salad, egg salad, prawn salad, caesar salad, falafel, =ham, cold cuts, deli meat, sliced turkey, sliced ham, salami, prosciutto, serrano, chorizo, sausage, ' +
+          'hot dog, frankfurter, bacon, =pate, mortadella, roast beef, pepperoni, ready meal, hummus, guacamole, ' +
+          'potato salad, coleslaw, pasta salad, tuna salad, liver pate, pastrami, bratwurst, caviar, cooked ham, smoked ham, ' +
+          'parma ham, =deli, lunch meat',
+      sv: 'falafel, tofu, tempeh, quorn, vegobullar, vegoburgare, äggsallad, skinka, kokt skinka, rökt skinka, serranoskinka, parmaskinka, salami, korv, bratwurst, chorizo, bacon, ' +
+          'pålägg, leverpastej, pastej, mortadella, rostbiff, kalkonbröst, kalkonpålägg, kycklingpålägg, sylta, ' +
+          'hummus, färdigrätt, färdigmat, potatissallad, pastasallad, räksallad, kycklingsallad, tonfisksallad, ' +
+          'coleslaw, kaviar, smörgåskaviar, pepperoni, guacamole, =dipp, pastrami, leverkorv, salsiccia'
+    },
+    dairy: {
+      en: 'oatly, alpro, arla, milk, oat milk, almond milk, soy milk, oat drink, whole milk, skimmed milk, semi skimmed, yogurt, yoghurt, ' +
+          'greek yogurt, quark, sour cream, creme fraiche, =cream, double cream, single cream, whipping cream, ' +
+          'heavy cream, butter, margarine, cheese, cheddar, mozzarella, parmesan, brie, camembert, feta, halloumi, ' +
+          'cream cheese, ricotta, mascarpone, cottage cheese, =egg, eggs, kefir, gouda, emmental, gruyere, ' +
+          'blue cheese, goat cheese, tzatziki, ghee, dairy, grated cheese, sliced cheese',
+      sv: 'kesella, smetana, skummis, jogurt, oatly, alpro, valio, arla, mjölk, mellanmjölk, lättmjölk, standardmjölk, minimjölk, havredryck, mandeldryck, sojadryck, ' +
+          'kokosdryck, risdryck, havremjölk, filmjölk, =fil, naturell fil, yoghurt, yogurt, kvarg, gräddfil, ' +
+          'crème fraiche, grädde, vispgrädde, matlagningsgrädde, kaffegrädde, havregrädde, =smör, bordssmör, ' +
+          'bregott, margarin, ^ost, hushållsost, cheddar, mozzarella, parmesan, brie, camembert, fetaost, feta, ' +
+          'halloumi, färskost, ricotta, mascarpone, philadelphia, keso, cottage cheese, ^ägg, hönsägg, mjukost, ' +
+          'ostskivor, riven ost, tzatziki, kefir, a fil, gouda, emmentaler, gruyère, prästost, herrgårdsost, ' +
+          'västerbottensost, grevé, mejeri, kärnmjölk'
+    },
+    frozen: {
+      en: 'oven chips, oven fries, bag of ice, ice lollies, ice pops, ice pop, pierogi, lasagna, findus, !frozen, ice cream, popsicle, ice lolly, fish fingers, fish sticks, french fries, =fries, frozen pizza, ' +
+          'nuggets, waffles, puff pastry, pie crust, =peas, sorbet, gelato, ice cubes, hash browns, spring rolls, ' +
+          'dumplings, =pizza',
+      sv: 'pyttipanna, findus, !fryst, !frysta, glass, glasspinne, fiskpinnar, fiskgratäng, pommes, pommes frites, ugnspommes, ' +
+          'frysta grönsaker, wokgrönsaker, grönsaksblandning, ärtor, smördeg, pajdeg, våfflor, nuggets, ' +
+          'panerad fisk, pytt i panna, lasagne, =pizza, glasstårta, dumplings, gyoza, frysbär'
+    },
+    pantry: {
+      en: 'sun dried tomatoes, roasted peppers, artichoke hearts, instant mash, stuffing, christmas pudding, dolmio, chopped toms, knorr, wasabi, orzo, gnocchi, ravioli, tortellini, linguine, farfalle, rigatoni, cannelloni, lasagna sheets, wraps, barilla, heinz, santa maria, old el paso, pasta, spaghetti, macaroni, penne, fusilli, tagliatelle, lasagne sheets, noodles, =rice, basmati, ' +
+          'jasmine rice, risotto, couscous, bulgur, quinoa, lentils, chickpeas, beans, kidney beans, black beans, ' +
+          'baked beans, butter beans, canned tomatoes, chopped tomatoes, tomato paste, tomato puree, passata, ' +
+          'tomato sauce, pasta sauce, pesto, !canned, !tinned, tuna, sardines, anchovies, sweetcorn, olives, capers, ' +
+          'soup, stock, stock cube, broth, bouillon, coconut milk, coconut cream, =oil, olive oil, vegetable oil, ' +
+          'sunflower oil, rapeseed oil, vinegar, balsamic, mustard, ketchup, mayonnaise, mayo, soy sauce, ' +
+          'fish sauce, oyster sauce, sriracha, hot sauce, tabasco, sauce, dressing, salad dressing, tortilla, ' +
+          'taco shells, taco kit, salsa, peanut butter, tahini, breadcrumbs, panko, polenta, split peas, ' +
+          'apple sauce, applesauce, pickles, gherkins, chutney, nut butter, almond butter, gravy, instant noodles, ' +
+          'ramen, egg noodles, rice noodles, wild rice, sushi rice, canned corn, canned fish',
+      sv: 'sambal oelek, bovete, knorr, wasabi, burkmajs, sockermajs, tortillabröd, wraps, hirs, barilla, heinz, santa maria, old el paso, pasta, spagetti, makaroner, penne, fusilli, tagliatelle, lasagneplattor, nudlar, nudel, risnudlar, ' +
+          'äggnudlar, ris, basmatiris, jasminris, risotto, arborio, couscous, bulgur, quinoa, linser, kikärtor, ' +
+          'bönor, kidneybönor, vita bönor, svarta bönor, brända bönor, sojabönor, hela tomater, krossade tomater, ' +
+          'passerade tomater, tomatpuré, tomatsås, pastasås, pesto, !konserv, tonfisk, sardiner, sardin, ansjovis, ' +
+          'fiskbullar, =majs, majskorn, oliver, kapris, soppa, soppor, buljong, fond, kokosmjölk, kokosgrädde, ' +
+          'olja, olivolja, vinäger, balsamico, ättika, senap, ketchup, majonnäs, sojasås, ostronsås, fisksås, ' +
+          'srirachasås, chilisås, tabasco, sås, dressing, tortilla, tacoskal, salsa, jordnötssmör, nötsmör, ' +
+          'mandelsmör, tahini, ströbröd, panko, polenta, gula ärtor, äppelmos, saltgurka, smörgåsgurka, ' +
+          'inlagd gurka, inlagda gurkor, pickles, chutney, gryn, mannagryn, ramen, falafelmix, tacokit, kokosolja'
+    },
+    spices: {
+      en: 'bicarbonate of soda, coconut flakes, mixed herbs, dried herbs, salt, sea salt, pepper, black pepper, white pepper, spices, spice, seasoning, paprika, cinnamon, ' +
+          'cardamom, =cloves, nutmeg, turmeric, cumin, thyme, rosemary, oregano, bay leaves, bay leaf, curry, ' +
+          'curry paste, garam masala, chili flakes, chilli flakes, chili powder, chilli powder, cayenne, ' +
+          'garlic powder, onion powder, sugar, caster sugar, icing sugar, brown sugar, vanilla sugar, ' +
+          'baking powder, baking soda, bicarbonate, yeast, vanilla extract, vanilla, cocoa, cocoa powder, ' +
+          'baking chocolate, marzipan, gelatin, gelatine, cornstarch, cornflour, sprinkles, cake mix, ' +
+          'pancake mix, flour, plain flour, self raising flour, syrup, golden syrup, food colouring, almond flour, ' +
+          'ground almonds, desiccated coconut, mixed spice, allspice, cream of tartar, bread flour',
+      sv: 'salt, havssalt, flingsalt, jodsalt, peppar, svartpeppar, vitpeppar, kryddor, krydda, kryddblandning, ' +
+          'paprikapulver, kanel, kardemumma, kryddnejlika, nejlikor, muskot, gurkmeja, spiskummin, kummin, ' +
+          'timjan, rosmarin, oregano, lagerblad, curry, currypasta, garam masala, chiliflingor, chilipulver, ' +
+          'cayennepeppar, vitlökspulver, lökpulver, grillkrydda, tacokrydda, pizzakrydda, vaniljsocker, socker, ' +
+          'strösocker, florsocker, farinsocker, pärlsocker, bakpulver, bikarbonat, natron, jäst, torrjäst, ' +
+          'vaniljextrakt, vaniljstång, vanilj, kakao, bakchoklad, mandelmassa, marsipan, gelatin, gelatinblad, ' +
+          'maizena, majsstärkelse, potatismjöl, strössel, kakmix, pannkaksmix, muffinsmix, mjöl, vetemjöl, ' +
+          'rågmjöl, sirap, kokosflingor, korianderfrö, dillfrö, kryddpeppar, saffran'
+    },
+    breakfast: {
+      en: 'weetabix, shreddies, cheerios, marmite, vegemite, twinings, lipton, pukka, yogi tea, gevalia, lavazza, nescafe, kelloggs, cereal, cornflakes, corn flakes, muesli, granola, =oats, porridge, porridge oats, oatmeal, =jam, ' +
+          'marmalade, honey, nutella, chocolate spread, maple syrup, coffee, ground coffee, coffee beans, ' +
+          'instant coffee, coffee filters, coffee pods, coffee capsules, =tea, green tea, black tea, herbal tea, ' +
+          'tea bags, teabags, hot chocolate, chia seeds, flax seeds, sunflower seeds, pumpkin seeds, sesame seeds',
+      sv: 'gevalia, zoegas, lavazza, löfbergs, nescafe, twinings, lipton, pukka, yogi tea, kelloggs, flingor, cornflakes, müsli, granola, havregryn, gröt, havregrynsgröt, mannagrynsgröt, sylt, marmelad, ' +
+          'honung, nutella, nougat, kaffe, bryggkaffe, kaffebönor, snabbkaffe, kaffefilter, kaffekapslar, =te, ' +
+          'grönt te, svart te, örtte, tepåsar, teblad, kakaodryck, chiafrön, linfrön, solrosfrön, pumpafrön, ' +
+          'sesamfrön, frukostflingor'
+    },
+    snacks: {
+      en: 'rich tea, digestive, wafers, prunes, sultanas, currants, dried mango, dried cranberries, dried figs, dried bananas, =mints, breath mints, pork scratchings, pork rinds, hobnobs, jaffa cakes, walkers, marabou, daim, cloetta, fazer, toblerone, snickers, twix, bounty, lindt, haribo, kitkat, oreo, pringles, doritos, cheetos, lays, chips, crisps, potato chips, tortilla chips, nachos, popcorn, =nuts, peanuts, cashews, almonds, walnuts, ' +
+          'hazelnuts, pistachios, pecans, raisins, dried fruit, dried apricots, =dates, candy, sweets, chocolate, ' +
+          'chocolate bar, =gum, chewing gum, licorice, liquorice, biscuits, cookies, crackers, rice cakes, ' +
+          'protein bar, granola bar, snack, snacks, trail mix, mixed nuts, pretzels, cheese puffs, marshmallows, ' +
+          'gummy bears, jelly beans, lollipops',
+      sv: 'digestive, marabou, daim, dajm, dajmkakor, cloetta, fazer, toblerone, snickers, twix, bounty, lindt, haribo, ahlgrens bilar, läkerol, malaco, kitkat, oreo, ballerina, pringles, doritos, cheetos, lays, estrella, olw, sötmandel, sviskon, aprikoser torkade, chips, ostbågar, ostbåge, påskägg, popcorn, nötter, jordnötter, cashew, cashewnötter, =mandel, mandlar, valnötter, ' +
+          'hasselnötter, pistagenötter, pistage, russin, torkad frukt, torkade aprikoser, =dadlar, godis, ' +
+          'lösgodis, chokladkaka, choklad, praliner, konfekt, lakrits, tuggummi, pastiller, =kola, karameller, ' +
+          'geléhallon, gummibjörnar, vingummi, kex, digestivekex, havrekex, =kakor, småkakor, chokladkex, ' +
+          'pepparkakor, mariekex, =rån, riskakor, mellanmål, proteinbar, müslibar, energibar, nachochips, ' +
+          'tortillachips, snacks, sötsaker, marshmallows, nötmix, studentmix, saltstänger, salta pinnar'
+    },
+    drinks: {
+      en: 'robinsons, elderflower, fever tree, red bull, monster energy, =ipa, =stout, pepsi max, ramlösa, loka, =water, sparkling water, mineral water, =soda, soda water, =cola, pepsi, coke, fanta, sprite, lemonade, ' +
+          'juice, orange juice, apple juice, cordial, energy drink, sports drink, ice tea, iced tea, iced coffee, ' +
+          'kombucha, tonic, tonic water, ginger ale, ginger beer, =beer, lager, =ale, cider, =wine, red wine, ' +
+          'white wine, rosé, prosecco, champagne, vodka, whisky, whiskey, =gin, =rum, liqueur, smoothie, ' +
+          'soft drink, drink, sparkling wine, club soda, seltzer, beverage',
+      sv: 'ramlösa, loka, red bull, monster energy, kolsyrat, pepsi max, cider päron, vatten, mineralvatten, kolsyrat vatten, bubbelvatten, läsk, =cola, pepsi, fanta, sprite, juice, ' +
+          'apelsinjuice, äppeljuice, saft, dryck, drycker, energidryck, sportdryck, ice tea, iste, kombucha, ' +
+          'tonic, tonicvatten, ginger beer, sodavatten, =öl, folköl, lättöl, alkoholfri öl, cider, =vin, rödvin, ' +
+          'vitt vin, vitvin, rosévin, mousserande, bubbel, champagne, sprit, vodka, whisky, =gin, likör, lemonad, ' +
+          'smoothie, pommac, julmust, påskmust, bordsvatten, grappa, cognac, snaps, glögg, blandsaft'
+    },
+    household: {
+      en: 'fairy liquid, finish tablets, domestos, =cif, dettol, andrex, lightbulb, greaseproof paper, rubber gloves, scourer, tealights, tea lights, toilet duck, toilet paper, toilet roll, loo roll, paper towels, kitchen roll, kitchen paper, napkins, dish soap, ' +
+          'washing up liquid, dishwasher tablets, dishwasher tabs, laundry detergent, washing powder, ' +
+          'fabric softener, bleach, all purpose cleaner, cleaner, cleaning, sponge, dishcloth, trash bags, ' +
+          'bin bags, garbage bags, freezer bags, sandwich bags, cling film, plastic wrap, aluminium foil, ' +
+          'aluminum foil, =foil, baking paper, parchment paper, candles, =matches, =lighter, batteries, battery, ' +
+          'light bulb, detergent, washing liquid, dishwasher salt, rinse aid, air freshener, toilet cleaner, ' +
+          'glass cleaner, kitchen towels, zip bags, bin liners, serviettes, laundry',
+      sv: 'muffinsformar, frysburkar, tårtljus, födelsedagsljus, tvättsvamp, skurborste, toalettborste, disktrasor, borste, brödrost, toalettpapper, toapapper, hushållspapper, hushållsrulle, kökspapper, servetter, servett, diskmedel, ' +
+          'maskindiskmedel, diskmaskinstabletter, diskmaskinsmedel, tvättmedel, sköljmedel, fläckborttagare, ' +
+          'allrengöring, rengöringsmedel, =städ, disktrasa, skurtrasa, disksvamp, diskborste, soppåsar, ' +
+          'plastpåsar, fryspåsar, bakplåtspapper, aluminiumfolie, folie, plastfolie, smörgåspåsar, =ljus, ' +
+          'värmeljus, blockljus, tändstickor, tändare, batterier, batteri, glödlampa, glödlampor, wc rengöring, ' +
+          'toalettrengöring, fönsterputs, avkalkning, glansmedel, diskmaskinssalt, doftspray, avloppsrensare, ' +
+          'mopp, dammsugarpåsar, kökshanddukar, papper'
+    },
+    care: {
+      en: 'formula milk, travel sickness tablets, kleenex, sudocrem, calpol, nurofen, panadol, vicks, shaving gel, toothpaste, toothbrush, dental floss, floss, mouthwash, shampoo, conditioner, body wash, shower gel, ' +
+          '=soap, hand soap, deodorant, razor, shaving foam, shaving cream, cotton pads, cotton buds, cotton swabs, ' +
+          'tampons, =pads, sanitary pads, condoms, =lotion, hand cream, face cream, moisturizer, moisturiser, ' +
+          'sunscreen, sun cream, lip balm, vaseline, plasters, band aids, painkillers, paracetamol, ibuprofen, ' +
+          'vitamin, nasal spray, throat lozenges, diapers, nappies, baby wipes, wet wipes, baby food, =formula, ' +
+          'tissue, hairspray, hair gel, makeup remover, face wash, hand sanitizer, sanitiser, ' +
+          'contact lens solution, sunblock, aftershave, panty liners, q tips, cotton wool',
+      sv: 'magnesium, kosttillskott, omega 3, handdesinfektion, desinfektion, tandkräm, tandpasta, tandborste, tandtråd, tandpetare, munskölj, schampo, =balsam, duschtvål, ' +
+          'duschkräm, tvål, handtvål, flytande tvål, deodorant, =deo, rakhyvel, rakblad, rakskum, bomullstussar, ' +
+          'bomullspads, bomull, tampong, tamponger, bindor, trosskydd, mensskydd, kondom, hudkräm, handkräm, ' +
+          'ansiktskräm, kräm, solskydd, solkräm, läppbalsam, vaselin, plåster, huvudvärkstablett, värktabletter, ' +
+          'alvedon, ipren, treo, vitamin, nässpray, halstabletter, blöjor, blöja, våtservetter, barnmat, välling, ' +
+          'modersmjölksersättning, =napp, hårspray, hårgel, sminkborttagning, ansiktstvätt, handsprit, ' +
+          'linsvätska, rakvatten, bomullspinnar'
+    },
+    pets: {
+      en: 'guinea pig food, rabbit food, bird feed, cat food, dog food, cat litter, dog treats, cat treats, pet food, bird seed, rawhide, dog chew, ' +
+          '=litter, kitty litter, dog biscuits, fish food, hamster food, =pet',
+      sv: 'fågelmat, kattmat, hundmat, kattsand, hundgodis, kattgodis, djurmat, fågelfrö, tuggben, hundben, husdjur, ' +
+          'kattleksak, hundleksak, foder, torrfoder, våtfoder, kattström, kattströ'
+    }
+  };
+
+  var CATS_BY_ID = {};
+  var DEFAULT_ORDER = [];
+  CATS.forEach(function (c) { CATS_BY_ID[c.id] = c; DEFAULT_ORDER.push(c.id); });
+
+  // ---------- text helpers ----------
+  var SEP = /[\s,.;:!?\/\\&+\-–—_()\[\]{}"'“”‘’´`*#|<>=~^%@]+/;
+  var MARKER = /^\s*(?:[-*+•·▪◦]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX✓✔]?\]\s*|[☐☑☒✓✔✅⬜]\s*)?/;
+  var HEADING = /^\s*#{1,6}\s+(.+?)\s*#*\s*$/;
+  var INFL = /^(?:s|es|r|n|en|et|na|ar|er|or|ena|arna|erna|orna)$/;
+  var UNITS = {};
+  ('st stk kg g hg l dl cl ml msk tsk krm pkt paket forp forpackning forpackningar burk burkar flaska flaskor ' +
+   'pase pasar pack x pcs pc bag bags box boxes can cans jar jars bottle bottles bunch lb lbs oz gal tbsp tsp ' +
+   'cup cups carton cartons dozen tub tubs packet packets ca').split(' ')
+    .forEach(function (u) { UNITS[u] = 1; });
+
+  function norm(s) {
+    return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function words(s) { return norm(s).split(SEP).filter(Boolean); }
+
+  var CUT = { till: 1, 'for': 1 };           // "svamp till pasta" -> only "svamp" describes the item
+  var MEDIA = {};                             // "tonfisk i vatten", "tuna in oil": the medium is not the item
+  ['vatten', 'olja', 'lag', 'tomatsas', 'water', 'oil', 'brine', 'tomato sauce', 'spring water', 'olive oil',
+   'sunflower oil', 'salt water'].forEach(function (m) { MEDIA[m] = 1; });
+
+  function tokenize(line) {
+    var s = String(line).replace(MARKER, '').replace(/\([^)]*\)/g, ' ');
+    var raw = s.toLowerCase().split(SEP).filter(Boolean), out = [], i, k;
+    for (i = 0; i < raw.length; i++) {
+      var n = norm(raw[i]);
+      if (/^\d/.test(n)) continue;
+      out.push({ r: raw[i], n: n, u: !!UNITS[n] });   // u: quantity unit (st, kg, bags ...)
+    }
+    for (k = 1; k < out.length; k++) {
+      if (CUT[out[k].n]) { out = out.slice(0, k); break; }
+    }
+    for (k = out.length - 2; k >= 1; k--) {
+      if ((out[k].n === 'i' || out[k].n === 'in') &&
+          MEDIA[out.slice(k + 1).map(function (t) { return t.n; }).join(' ')]) { out = out.slice(0, k); break; }
+    }
+    return out;
+  }
+
+  // ---------- dictionary index ----------
+  var INDEX = [];
+  Object.keys(WORDS).forEach(function (id) {
+    ['en', 'sv'].forEach(function (lang) {
+      WORDS[id][lang].split(',').forEach(function (raw) {
+        raw = raw.trim();
+        var boost = 0, exact = false, pre = false;
+        for (;;) {
+          if (raw.charAt(0) === '!') { boost = 50; raw = raw.slice(1); }
+          else if (raw.charAt(0) === '=') { exact = true; raw = raw.slice(1); }
+          else if (raw.charAt(0) === '^') { pre = true; raw = raw.slice(1); }
+          else break;
+        }
+        var kw = words(raw).join(' ');
+        if (!kw) return;
+        INDEX.push({ id: id, lang: lang, kw: kw, boost: boost, exact: exact, pre: pre });
+        if (kw.indexOf(' ') > -1 && /[^s]s$/.test(kw) && !/(?:us|is)$/.test(kw)) {
+          INDEX.push({ id: id, lang: lang, kw: kw.slice(0, -1), boost: boost, exact: exact, pre: pre });
+        }
+      });
+    });
+  });
+
+  var NAMES = {};
+  CATS.forEach(function (c) {
+    NAMES[words(c.en).join(' ')] = 1;
+    NAMES[words(c.sv).join(' ')] = 1;
+  });
+
+  function scoreEntry(e, toks, joined, last) {
+    var kw = e.kw;
+    if (kw.indexOf(' ') > -1) {
+      var needle = ' ' + kw, from = 0, p;
+      while ((p = joined.indexOf(needle, from)) > -1) {
+        var end = p + needle.length, rest = joined.slice(end, joined.indexOf(' ', end));
+        if (rest === '' || INFL.test(rest)) return 120 + kw.length + e.boost;
+        from = p + 1;
+      }
+      return 0;
+    }
+    var best = 0, L = kw.length;
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i], s = 0;
+      if (t === kw) s = 100;
+      else if (t.length > L && t.lastIndexOf(kw, 0) === 0 && INFL.test(t.slice(L))) s = 90;
+      else if (!e.exact && t.length > L) {
+        if (L >= 3 && t.slice(-L) === kw) s = 60;
+        else if ((L >= 4 || e.pre) && t.lastIndexOf(kw, 0) === 0) s = 40;
+        else if (L >= 6 && t.indexOf(kw) > -1) s = 20;
+      }
+      if (s) {
+        s += L + (i === last ? 10 : 0);
+        if (s > best) best = s;
+      }
+    }
+    return best ? best + e.boost : 0;
+  }
+
+  function classify(line, opts) {
+    opts = opts || {};
+    var toks = tokenize(line);
+    var core = toks.filter(function (t) { return !t.u; });
+    var n = core.map(function (t) { return t.n; });
+    var key = n.join(' ');
+    var res = { id: 'other', known: false, key: key, toks: core };
+    if (!key) return res;
+    var custom = opts.custom;
+    if (custom && custom[key] && CATS_BY_ID[custom[key]]) {
+      res.id = custom[key]; res.known = true; return res;
+    }
+    var joined = ' ' + toks.map(function (t) { return t.n; }).join(' ') + ' ';
+    var last = n.length - 1, lang = opts.lang === 'sv' ? 'sv' : 'en';
+    var best = 0, bestId = null;
+    for (var i = 0; i < INDEX.length; i++) {
+      var s = scoreEntry(INDEX[i], n, joined, last);
+      if (!s) continue;
+      if (INDEX[i].lang === lang) s += 3;
+      if (s > best) { best = s; bestId = INDEX[i].id; }
+    }
+    if (bestId) { res.id = bestId; res.known = true; }
+    return res;
+  }
+
+  function catName(id, lang) {
+    var c = CATS_BY_ID[id];
+    return c ? (lang === 'sv' ? c.sv : c.en) : id;
+  }
+
+  function isHeading(line) {
+    var m = HEADING.exec(line);
+    return !!m && NAMES[words(m[1]).join(' ')] === 1;
+  }
+
+  function itemsOf(text) {
+    return String(text || '').split(/\r?\n/).filter(function (l) {
+      return l.trim() && !isHeading(l);
+    });
+  }
+
+  // Line without its list marker / checkbox, for display and note previews.
+  function plain(line) {
+    return String(line).replace(MARKER, '').trim();
+  }
+
+  function collator(lang) {
+    try { return new Intl.Collator(lang, { sensitivity: 'base', numeric: true }); }
+    catch (e) { return { compare: function (a, b) { return a < b ? -1 : a > b ? 1 : 0; } }; }
+  }
+
+  // opts: { lang:'en'|'sv', order:[ids], headings:bool, az:bool, custom:{key:id} }
+  function sortText(text, opts) {
+    opts = opts || {};
+    var lang = opts.lang === 'sv' ? 'sv' : 'en';
+    var order = (opts.order || DEFAULT_ORDER).slice();
+    var groups = {}, counts = {}, unknown = [], seen = {}, count = 0;
+
+    String(text || '').split(/\r?\n/).forEach(function (line, idx) {
+      if (!line.trim() || isHeading(line)) return;
+      var c = classify(line, { lang: lang, custom: opts.custom });
+      var item = { line: line.replace(/\s+$/, ''), idx: idx, sort: c.toks.map(function (t) { return t.r; }).join(' ') };
+      (groups[c.id] = groups[c.id] || []).push(item);
+      counts[c.id] = (counts[c.id] || 0) + 1;
+      count++;
+      if (!c.known && c.key && !seen[c.key]) { seen[c.key] = 1; unknown.push({ line: item.line, key: c.key }); }
+    });
+
+    // Safety net: a category missing from the order must never drop lines.
+    Object.keys(groups).forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
+
+    var coll = collator(lang), out = [], nGroups = 0;
+    order.forEach(function (id) {
+      var g = groups[id];
+      if (!g) return;
+      nGroups++;
+      if (opts.az) g.sort(function (a, b) { return coll.compare(a.sort, b.sort) || a.idx - b.idx; });
+      if (opts.headings !== false) {
+        if (out.length) out.push('');
+        out.push('## ' + catName(id, lang));
+      }
+      g.forEach(function (it) { out.push(it.line); });
+    });
+    return { text: out.length ? out.join('\n') + '\n' : '', count: count, groups: nGroups, counts: counts, unknown: unknown };
+  }
+
+  function sanitizeSettings(raw) {
+    var s = { lang: 'auto', order: DEFAULT_ORDER.slice(), headings: true, az: false, custom: {} };
+    if (!raw || typeof raw !== 'object') return s;
+    if (raw.lang === 'en' || raw.lang === 'sv') s.lang = raw.lang;
+    if (typeof raw.headings === 'boolean') s.headings = raw.headings;
+    if (typeof raw.az === 'boolean') s.az = raw.az;
+    if (Array.isArray(raw.order)) {
+      var seen = {}, out = [];
+      raw.order.forEach(function (id) {
+        if (CATS_BY_ID[id] && !seen[id]) { seen[id] = 1; out.push(id); }
+      });
+      DEFAULT_ORDER.forEach(function (id) { if (!seen[id]) out.push(id); });
+      s.order = out;
+    }
+    if (raw.custom && typeof raw.custom === 'object') {
+      Object.keys(raw.custom).forEach(function (k) {
+        if (CATS_BY_ID[raw.custom[k]]) s.custom[k] = raw.custom[k];
+      });
+    }
+    return s;
+  }
+
+  var api = {
+    CATS: CATS, CATS_BY_ID: CATS_BY_ID, DEFAULT_ORDER: DEFAULT_ORDER,
+    catName: catName, classify: classify, sortText: sortText, itemsOf: itemsOf, plain: plain,
+    isHeading: isHeading, sanitizeSettings: sanitizeSettings, _index: INDEX
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.GroceryEngine = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>
+/* Grocery Sorter: editor UI. Talks to Standard Notes through the official ComponentRelay. */
+(function () {
+  'use strict';
+
+  var G = window.GroceryEngine;
+  var LS_KEY = 'grocery-sorter:settings:v1';
+
+  function $(id) { return document.getElementById(id); }
+  var ta = $('text'), sortBtn = $('sortBtn'), undoBtn = $('undoBtn'), catBtn = $('catBtn');
+  var statusEl = $('status'), sheet = $('sheet'), list = $('cats');
+  var langSel = $('langSel'), headsChk = $('headsChk'), azChk = $('azChk');
+  var resetBtn = $('resetBtn'), forgetBtn = $('forgetBtn'), demoBtn = $('demoBtn');
+
+  // ---------- strings ----------
+  var I18N = {
+    en: {
+      sort: 'Sort', undo: 'Undo', categories: 'Categories',
+      sortTip: 'Sort the list by category (Ctrl+Enter)',
+      placeholder: 'One item per line, then tap Sort.',
+      waiting: 'Waiting for Standard Notes…',
+      demo: 'Demo mode: not connected to Standard Notes.', demoBtn: 'Try the demo',
+      locked: 'This note is locked, so it can’t be changed.',
+      nothing: 'Nothing to sort yet.',
+      sorted: 'Sorted {items} into {groups}.',
+      unknownCount: '{n} not recognised.',
+      undone: 'Restored the previous order.',
+      learned: 'Learned “{item}”.',
+      unknownIntro: 'Not recognised. Pick a category and I’ll remember it:',
+      choose: 'Choose…',
+      orderTitle: 'Category order', done: 'Done',
+      orderHelp: 'Items are sorted top to bottom in this order. Drag the handle or use the arrows.',
+      moveUp: 'Move up', moveDown: 'Move down', grip: 'Drag to reorder',
+      optLang: 'Language', langAuto: 'Automatic',
+      optHeads: 'Show category headings', optAz: 'Sort A–Z within each category',
+      resetOrder: 'Reset order', forget: 'Forget learned items ({n})', confirm: 'Tap again to confirm',
+      item: 'item', items: 'items', category: 'category', categoriesN: 'categories'
+    },
+    sv: {
+      sort: 'Sortera', undo: 'Ångra', categories: 'Kategorier',
+      sortTip: 'Sortera listan efter kategori (Ctrl+Enter)',
+      placeholder: 'En vara per rad, tryck sedan på Sortera.',
+      waiting: 'Väntar på Standard Notes…',
+      demo: 'Demoläge: inte ansluten till Standard Notes.', demoBtn: 'Prova demon',
+      locked: 'Anteckningen är låst och kan inte ändras.',
+      nothing: 'Inget att sortera ännu.',
+      sorted: 'Sorterade {items} i {groups}.',
+      unknownCount: '{n} känns inte igen.',
+      undone: 'Tidigare ordning återställd.',
+      learned: 'Lärde mig ”{item}”.',
+      unknownIntro: 'Känns inte igen. Välj en kategori så kommer jag ihåg den:',
+      choose: 'Välj…',
+      orderTitle: 'Kategoriordning', done: 'Klar',
+      orderHelp: 'Varorna sorteras uppifrån och ned i den här ordningen. Dra i handtaget eller använd pilarna.',
+      moveUp: 'Flytta upp', moveDown: 'Flytta ned', grip: 'Dra för att ändra ordning',
+      optLang: 'Språk', langAuto: 'Automatiskt',
+      optHeads: 'Visa kategorirubriker', optAz: 'Sortera A–Ö inom varje kategori',
+      resetOrder: 'Återställ ordning', forget: 'Glöm inlärda varor ({n})', confirm: 'Tryck igen för att bekräfta',
+      item: 'vara', items: 'varor', category: 'kategori', categoriesN: 'kategorier'
+    }
+  };
+
+  var S = G.sanitizeSettings(null);            // settings (synced through the plugin's component data)
+  var relay = null, note = null, noteId = null, locked = false, demo = false;
+  var lastSaved = '', undoText = null, lastSorted = null, dirty = false;
+
+  function deviceLang() {
+    var l = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+    return /^sv/i.test(l) ? 'sv' : 'en';
+  }
+  function lang() { return S.lang === 'sv' || S.lang === 'en' ? S.lang : deviceLang(); }
+  function t(key, params) {
+    var s = I18N[lang()][key];
+    if (s == null) s = I18N.en[key];
+    if (s == null) s = key;
+    if (params) Object.keys(params).forEach(function (k) { s = s.split('{' + k + '}').join(params[k]); });
+    return s;
+  }
+  function plural(n, one, many) { return n + ' ' + t(n === 1 ? one : many); }
+
+  function applyLang() {
+    document.documentElement.lang = lang();
+    [].forEach.call(document.querySelectorAll('[data-i]'), function (el) { el.textContent = t(el.getAttribute('data-i')); });
+    [].forEach.call(document.querySelectorAll('[data-ip]'), function (el) { el.placeholder = t(el.getAttribute('data-ip')); });
+    sortBtn.title = t('sortTip');
+    resetBtn.textContent = t('resetOrder');
+    demoBtn.textContent = t('demoBtn');
+    forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length });
+    if (!sheet.hidden) renderPanel();
+  }
+
+  // ---------- settings ----------
+  function loadSettings() {
+    var raw = null;
+    if (relay) { try { raw = relay.getComponentDataValueForKey('settings'); } catch (e) { raw = null; } }
+    if (!raw) { try { raw = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { raw = null; } }
+    S = G.sanitizeSettings(raw);
+    langSel.value = S.lang; headsChk.checked = S.headings; azChk.checked = S.az;
+    applyLang();
+  }
+  function saveSettings() {
+    dirty = true;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* storage may be blocked */ }
+    if (relay) { try { relay.setComponentDataValueForKey('settings', S); } catch (e) { /* host without component data */ } }
+    forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length });
+  }
+
+  // ---------- note I/O ----------
+  function setStatus(msg) { statusEl.textContent = msg || ''; }
+
+  function setText(v) {
+    var a = ta.selectionStart, b = ta.selectionEnd, focused = document.activeElement === ta;
+    ta.value = v;
+    if (focused) { try { ta.setSelectionRange(Math.min(a, v.length), Math.min(b, v.length)); } catch (e) { /* ignore */ } }
+  }
+
+  function isLocked(item) {
+    try { var d = item.content.appData['org.standardnotes.sn']; return !!(d && d.locked); } catch (e) { return false; }
+  }
+
+  function applyNote(item) {
+    note = item;
+    locked = isLocked(item);
+    ta.disabled = false;
+    ta.readOnly = locked;
+    if (item.isMetadataUpdate) { updateButtons(); return; }
+    var incoming = item.content && typeof item.content.text === 'string' ? item.content.text : '';
+    var fresh = item.uuid !== noteId;
+    noteId = item.uuid;
+    demoBtn.hidden = true;
+    if (fresh) { undoText = null; lastSorted = null; hideUnknown(); setStatus(locked ? t('locked') : ''); }
+    // Ignore the echo of our own save; accept note switches and edits that came from another device.
+    if (fresh || (incoming !== ta.value && incoming !== lastSaved)) setText(incoming);
+    lastSaved = incoming;
+    updateButtons();
+  }
+
+  function previewOf(text) {
+    return G.itemsOf(text).map(G.plain).join(', ').slice(0, 80);
+  }
+
+  function save() {
+    if (!relay || !note || locked) return;
+    var n = note;          // capture: `note` may be replaced before the debounced presave runs
+    relay.saveItemWithPresave(n, function () {
+      var text = ta.value;
+      lastSaved = text;
+      n.content.text = text;
+      n.content.preview_plain = previewOf(text);
+      n.content.preview_html = null;
+    });
+  }
+
+  // ---------- actions ----------
+  function engineOpts() {
+    return { lang: lang(), order: S.order, headings: S.headings, az: S.az, custom: S.custom };
+  }
+
+  function updateButtons() {
+    sortBtn.disabled = ta.disabled || locked;
+    undoBtn.disabled = locked || undoText == null || ta.value !== lastSorted;
+  }
+
+  function doSort() {
+    if (ta.disabled || locked) return;
+    var before = ta.value, r = G.sortText(before, engineOpts());
+    if (!r.count) { setStatus(t('nothing')); return; }
+    if (G.itemsOf(r.text).length !== r.count) return;       // safety net: never rewrite the note if a line would be lost
+    if (r.text !== before) {
+      if (before !== lastSorted) undoText = before;
+      setText(r.text);
+      save();
+    }
+    lastSorted = r.text;
+    renderUnknown(r.unknown);
+    var msg = t('sorted', { items: plural(r.count, 'item', 'items'), groups: plural(r.groups, 'category', 'categoriesN') });
+    if (r.unknown.length) msg += ' ' + t('unknownCount', { n: r.unknown.length });
+    setStatus(msg);
+    updateButtons();
+  }
+
+  function doUndo() {
+    if (undoBtn.disabled) return;
+    setText(undoText);
+    undoText = null; lastSorted = null;
+    save(); hideUnknown(); setStatus(t('undone')); updateButtons();
+  }
+
+  // ---------- "teach it" strip ----------
+  function hideUnknown() { $('unknown').hidden = true; $('unkList').textContent = ''; }
+
+  function fillCategorySelect(sel, withPlaceholder) {
+    sel.textContent = '';
+    if (withPlaceholder) {
+      var o = document.createElement('option');
+      o.value = ''; o.textContent = t('choose'); sel.appendChild(o);
+    }
+    S.order.forEach(function (id) {
+      var op = document.createElement('option');
+      op.value = id; op.textContent = G.catName(id, lang()); sel.appendChild(op);
+    });
+  }
+
+  function renderUnknown(items) {
+    var ul = $('unkList');
+    ul.textContent = '';
+    if (!items.length) { $('unknown').hidden = true; return; }
+    items.forEach(function (u) {
+      var li = document.createElement('li'), name = document.createElement('span'), sel = document.createElement('select');
+      name.className = 'item'; name.textContent = G.plain(u.line);
+      fillCategorySelect(sel, true);
+      sel.addEventListener('change', function () {
+        if (!sel.value) return;
+        S.custom[u.key] = sel.value;
+        saveSettings();
+        doSort();
+        setStatus(t('learned', { item: G.plain(u.line) }));
+      });
+      li.appendChild(name); li.appendChild(sel); ul.appendChild(li);
+    });
+    $('unknown').hidden = false;
+  }
+
+  // ---------- category order sheet ----------
+  var ICON_UP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>';
+  var ICON_DOWN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>';
+  var ICON_GRIP = '<svg width="14" height="22" viewBox="0 0 14 22" fill="currentColor" aria-hidden="true"><circle cx="4" cy="5" r="1.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="4" cy="11" r="1.6"/><circle cx="10" cy="11" r="1.6"/><circle cx="4" cy="17" r="1.6"/><circle cx="10" cy="17" r="1.6"/></svg>';
+
+  var countsCache = null;
+  function categoryCounts() {
+    var key = ta.value + '\u0000' + lang() + '\u0000' + JSON.stringify(S.custom);
+    if (!countsCache || countsCache.key !== key) countsCache = { key: key, counts: G.sortText(ta.value, engineOpts()).counts };
+    return countsCache.counts;
+  }
+
+  function renderPanel() {
+    var counts = categoryCounts();
+    list.textContent = '';
+    S.order.forEach(function (id, i) {
+      var li = document.createElement('li');
+      li.setAttribute('data-id', id);
+      li.innerHTML = '<span class="grip" title="" aria-hidden="true">' + ICON_GRIP + '</span>' +
+        '<span class="name"></span><span class="count"></span>' +
+        '<button type="button" class="icon up">' + ICON_UP + '</button>' +
+        '<button type="button" class="icon down">' + ICON_DOWN + '</button>';
+      var catName = G.catName(id, lang());
+      li.querySelector('.grip').title = t('grip');
+      li.querySelector('.name').textContent = catName;
+      li.querySelector('.count').textContent = counts[id] ? String(counts[id]) : '';
+      var up = li.querySelector('.up'), down = li.querySelector('.down');
+      up.setAttribute('aria-label', t('moveUp') + ': ' + catName); up.title = t('moveUp');
+      down.setAttribute('aria-label', t('moveDown') + ': ' + catName); down.title = t('moveDown');
+      up.disabled = i === 0; down.disabled = i === S.order.length - 1;
+      list.appendChild(li);
+    });
+  }
+
+  function move(id, dir) {
+    var i = S.order.indexOf(id), j = i + dir;
+    if (i < 0 || j < 0 || j >= S.order.length) return;
+    S.order.splice(i, 1); S.order.splice(j, 0, id);
+    saveSettings(); renderPanel();
+    var row = list.querySelector('li[data-id="' + id + '"]');
+    var b = row && (row.querySelector(dir < 0 ? '.up' : '.down'));
+    if (b && b.disabled) b = row.querySelector(dir < 0 ? '.down' : '.up');
+    if (b) b.focus();
+  }
+
+  list.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b || b.disabled) return;
+    move(b.parentNode.getAttribute('data-id'), b.classList.contains('up') ? -1 : 1);
+  });
+
+  // Pointer-based drag and drop (mouse, pen and touch). Capture sits on the list, not the row,
+  // so moving rows around in the DOM can't drop the capture.
+  var drag = null;
+  list.addEventListener('pointerdown', function (e) {
+    var g = e.target.closest ? e.target.closest('.grip') : null;
+    if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    drag = { row: g.parentNode, pid: e.pointerId };
+    drag.row.classList.add('dragging');
+    try { list.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+    e.preventDefault();
+  });
+  list.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    var box = list.parentNode.getBoundingClientRect();
+    if (e.clientY < box.top + 40) list.parentNode.scrollTop -= 14;
+    else if (e.clientY > box.bottom - 40) list.parentNode.scrollTop += 14;
+    var el = document.elementFromPoint(e.clientX, e.clientY);
+    var over = el && el.closest ? el.closest('#cats > li') : null;
+    if (!over || over === drag.row) return;
+    var r = over.getBoundingClientRect();
+    list.insertBefore(drag.row, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
+  });
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.pid)) return;
+    drag.row.classList.remove('dragging');
+    drag = null;
+    S.order = [].map.call(list.children, function (li) { return li.getAttribute('data-id'); });
+    saveSettings(); renderPanel();
+  }
+  list.addEventListener('pointerup', endDrag);
+  list.addEventListener('pointercancel', endDrag);
+
+  function openSheet() {
+    dirty = false;
+    langSel.value = S.lang; headsChk.checked = S.headings; azChk.checked = S.az;
+    renderPanel();
+    sheet.hidden = false;
+    catBtn.setAttribute('aria-expanded', 'true');
+    $('doneBtn').focus();
+  }
+  function closeSheet() {
+    sheet.hidden = true;
+    catBtn.setAttribute('aria-expanded', 'false');
+    // If the list is currently sorted, apply the new order/options right away.
+    if (dirty && lastSorted !== null && ta.value === lastSorted && !locked) doSort();
+    dirty = false;
+    catBtn.focus();
+  }
+
+  // Two-step confirmation without alert()/confirm(), which are blocked in sandboxed frames.
+  function armed(btn, label, action) {
+    if (btn._armed) {
+      clearTimeout(btn._timer); btn._armed = false; btn.classList.remove('warn');
+      action(); btn.textContent = label(); return;
+    }
+    btn._armed = true; btn.classList.add('warn'); btn.textContent = t('confirm');
+    btn._timer = setTimeout(function () { btn._armed = false; btn.classList.remove('warn'); btn.textContent = label(); }, 3000);
+  }
+
+  // ---------- wiring ----------
+  demoBtn.addEventListener('click', startDemo);
+  sortBtn.addEventListener('click', doSort);
+  undoBtn.addEventListener('click', doUndo);
+  catBtn.addEventListener('click', openSheet);
+  $('doneBtn').addEventListener('click', closeSheet);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+
+  ta.addEventListener('input', function () { hideUnknown(); updateButtons(); save(); });
+  ta.addEventListener('keydown', function (e) {
+    var mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === 'Enter') { e.preventDefault(); doSort(); }
+    else if (mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !undoBtn.disabled) { e.preventDefault(); doUndo(); }
+  });
+
+  langSel.addEventListener('change', function () { S.lang = langSel.value; saveSettings(); applyLang(); });
+  headsChk.addEventListener('change', function () { S.headings = headsChk.checked; saveSettings(); });
+  azChk.addEventListener('change', function () { S.az = azChk.checked; saveSettings(); });
+  resetBtn.addEventListener('click', function () {
+    armed(resetBtn, function () { return t('resetOrder'); }, function () { S.order = G.DEFAULT_ORDER.slice(); saveSettings(); renderPanel(); });
+  });
+  forgetBtn.addEventListener('click', function () {
+    armed(forgetBtn, function () { return t('forget', { n: Object.keys(S.custom).length }); }, function () { S.custom = {}; saveSettings(); });
+  });
+
+  // Match the host theme's light/dark mode for native controls (select popups, scrollbars).
+  function syncColorScheme() {
+    var v = getComputedStyle(document.documentElement).getPropertyValue('--sn-stylekit-theme-type').trim();
+    if (v === 'dark' || v === 'light') document.documentElement.style.colorScheme = v;
+  }
+  document.addEventListener('load', function (e) { if (e.target && e.target.tagName === 'LINK') syncColorScheme(); }, true);
+
+  function startDemo() {
+    demo = true; demoBtn.hidden = true;
+    loadSettings();
+    var sample = lang() === 'sv'
+      ? 'Mjölk\nBananer\nToalettpapper\nKöttfärs\nPasta\nTomatsås\nÄgg\nTandkräm\nKaffe\nGurka\nGlass\nChips\nKattmat\nPresent till Anna\n'
+      : 'Milk\nBananas\nToilet paper\nGround beef\nPasta\nTomato sauce\nEggs\nToothpaste\nCoffee\nCucumber\nIce cream\nChips\nCat food\nPresent for Anna\n';
+    ta.disabled = false; ta.value = sample; lastSaved = sample; noteId = 'demo';
+    setStatus(t('demo')); updateButtons();
+  }
+
+  function init() {
+    applyLang();
+    updateButtons();
+    if (/[?&]demo\b/.test(location.search)) { startDemo(); return; }
+    relay = new window.ComponentRelay({
+      targetWindow: window,
+      options: { coallesedSaving: true, coallesedSavingDelay: 300, debug: false },
+      onReady: function () { loadSettings(); syncColorScheme(); },
+      onThemesChange: function () { setTimeout(syncColorScheme, 60); }
+    });
+    relay.streamContextItem(applyNote);
+    setTimeout(function () { if (!note && !demo) { setStatus(t('waiting')); demoBtn.hidden = false; } }, 3500);
+  }
+  init();
+})();
+</script>
+</body>
+</html>
