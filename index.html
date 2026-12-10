@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <!--
-  Grocery Sorter: a Standard Notes editor plugin.
-  Sorts a grocery list by store department (English + Swedish) in an order you choose.
+  Grocery Sorter: a Standard Notes bottom-toolbar plugin.
+  Reads the note you are looking at (it never writes to it) and prepares a sorted copy of the
+  grocery list, grouped by store department, English + Swedish, in an order you choose.
   Everything runs locally in this page: no network requests, no analytics.
 
   Contains @standardnotes/component-relay (AGPL-3.0, Standard Notes Ltd).
   This combined work is therefore distributed under AGPL-3.0-or-later; see LICENSE.
-  The readable source of everything except the relay bundle is in the <script> blocks below.
+  The readable source of everything except the relay bundle is in the script blocks below.
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -46,10 +47,15 @@
     font: 15px/1.45 var(--font);
     -webkit-text-size-adjust: 100%; overflow: hidden;
   }
-  .app { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .app { position: relative; height: 100%; }
+  .view { height: 100%; overflow: auto; -webkit-overflow-scrolling: touch; }
+  .inner { display: grid; gap: 10px; padding: 10px 12px 12px; }
 
-  .bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  .grow { flex: 1; }
+  .top { display: flex; align-items: center; gap: 8px; }
+  .note { flex: 1; min-width: 0; }
+  .note-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-meta { color: var(--muted); font-size: 13px; }
+  .top-actions { flex: none; display: flex; gap: 8px; }
 
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -65,39 +71,56 @@
   .btn:disabled { opacity: .45; cursor: default; }
   .btn.warn { border-color: var(--danger); color: var(--danger); }
   .btn svg { flex: none; }
-
-  .btn:focus-visible, .icon:focus-visible, select:focus-visible, input:focus-visible {
+  .btn:focus-visible, .icon:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, .preview:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px;
   }
 
-  textarea {
-    flex: 1; min-height: 0; width: 100%; margin: 0; resize: none;
-    border: 0; outline: 0; padding: 14px 16px 20px;
-    background: transparent; color: var(--fg);
-    font-family: var(--font); font-size: 16px; line-height: 1.6;
-    tab-size: 4;
-  }
-  textarea::placeholder { color: var(--muted); }
-  textarea:disabled { opacity: .55; }
+  .cta .btn { min-width: 220px; }
 
-  .status {
-    flex: none; display: flex; align-items: center; min-height: 32px;
-    padding: 6px 16px; border-top: 1px solid var(--line);
-    color: var(--muted); font-size: 13px;
+  .result { display: grid; gap: 10px; padding-top: 4px; }
+  .result[hidden] { display: none; }
+  .lbl { display: block; margin-bottom: 4px; color: var(--muted); font-size: 13px; }
+  .row2 { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; min-width: 0; min-height: 40px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--bg); color: var(--fg); font: inherit; font-size: 16px;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .how { margin: 0; color: var(--muted); font-size: 13px; }
+
+  .preview {
+    max-height: 150px; overflow: auto; padding: 8px 12px;
+    border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
+  }
+  .preview h3 { margin: 10px 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .preview h3:first-child { margin-top: 0; }
+  .preview ul { list-style: none; margin: 0; padding: 0; }
+  .preview li { display: flex; gap: 8px; align-items: flex-start; padding: 2px 0; }
+  .preview li.done span.t { color: var(--muted); text-decoration: line-through; }
+  .box { flex: none; position: relative; width: 15px; height: 15px; margin-top: 3px; border: 1.5px solid var(--muted); border-radius: 3px; }
+  .box.on { background: var(--accent); border-color: var(--accent); }
+  .box.on::after {
+    content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px;
+    border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg);
+  }
+  .dot { flex: none; width: 5px; height: 5px; margin: 9px 5px 0; border-radius: 50%; background: var(--muted); }
+  .gap { flex: none; width: 15px; }
+
+  .manual[hidden] { display: none; }
+  .manual p { margin: 0 0 6px; color: var(--danger); font-size: 13px; }
+  .manual textarea {
+    width: 100%; height: 90px; padding: 8px 10px; resize: vertical;
+    border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--bg); color: var(--fg); font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
   }
 
+  .status { min-height: 20px; color: var(--muted); font-size: 13px; }
   .status .link {
-    margin-left: 10px; padding: 6px 4px; border: 0; background: none; color: var(--accent);
+    margin-left: 8px; padding: 6px 4px; border: 0; background: none; color: var(--accent);
     font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; touch-action: manipulation;
   }
   .status .link[hidden] { display: none; }
-
-  .strip { flex: none; max-height: 42%; overflow: auto; padding: 10px 12px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  .strip[hidden] { display: none; }
-  .strip p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
-  .strip ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .strip li { display: flex; align-items: center; gap: 10px; }
-  .strip .item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   select {
     min-height: 40px; max-width: 58%; padding: 0 8px;
@@ -105,7 +128,7 @@
     background: var(--bg); color: var(--fg); font: inherit; font-size: 16px;
   }
 
-  /* Category order sheet */
+  /* Sheets */
   .sheet { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; flex-direction: column; background: var(--bg); }
   .sheet[hidden] { display: none; }
   .sheet-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
@@ -119,6 +142,7 @@
   .cats li.dragging { position: relative; z-index: 1; background: var(--panel); box-shadow: 0 4px 16px rgba(0, 0, 0, .22); }
   .grip { flex: none; align-self: stretch; width: 44px; display: grid; place-items: center; color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
   .name { flex: 1; min-width: 0; padding: 8px 0; }
+  .name.mine { font-weight: 600; }
   .count { min-width: 2ch; margin-right: 6px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   .icon {
     flex: none; width: 40px; height: 40px; display: grid; place-items: center;
@@ -127,42 +151,104 @@
   }
   .icon:hover:not(:disabled) { background: var(--panel); }
   .icon:disabled { opacity: .25; cursor: default; }
+  .icon-sp { flex: none; width: 40px; height: 40px; }
 
-  .opts { margin-top: 22px; display: grid; gap: 2px; }
+  .card { margin-top: 12px; display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+  .card[hidden] { display: none; }
+  .card h2 { margin: 0; font-size: 14px; }
+  .err { min-height: 18px; color: var(--danger); font-size: 13px; }
+  .addrow { display: flex; gap: 8px; }
+  .section { margin-top: 18px; }
+  .section h2 { margin: 0 0 6px; font-size: 14px; }
+
+  .opts { margin-top: 18px; display: grid; gap: 2px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
   .row.check { justify-content: flex-start; cursor: pointer; }
   .row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+  .rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+  .rows li { display: flex; align-items: center; gap: 10px; }
+  .rows .item { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rows .item.unk::before { content: "• "; color: var(--danger); }
+  .empty { color: var(--muted); }
 </style>
 </head>
 <body>
 <div class="app">
-  <div class="bar">
-    <button class="btn primary" id="sortBtn" type="button">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg>
-      <span data-i="sort"></span>
-    </button>
-    <button class="btn" id="undoBtn" type="button" data-i="undo" disabled></button>
-    <span class="grow"></span>
-    <button class="btn" id="catBtn" type="button" aria-haspopup="dialog" aria-expanded="false" data-i="categories"></button>
-  </div>
+  <main class="view" id="main">
+    <div class="inner" id="inner">
+      <div class="top">
+        <div class="note">
+          <div class="note-name" id="noteName"></div>
+          <div class="note-meta" id="noteMeta"></div>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="itemsBtn" type="button" aria-haspopup="dialog" data-i="items" disabled></button>
+          <button class="btn" id="catBtn" type="button" aria-haspopup="dialog" data-i="categories"></button>
+        </div>
+      </div>
 
-  <section class="strip" id="unknown" hidden>
-    <p data-i="unknownIntro"></p>
-    <ul id="unkList"></ul>
-  </section>
+      <div class="cta">
+        <button class="btn primary" id="sortBtn" type="button" disabled>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg>
+          <span data-i="makeCopy"></span>
+        </button>
+      </div>
 
-  <textarea id="text" spellcheck="false" autocapitalize="sentences" data-ip="placeholder" disabled></textarea>
-  <div class="status"><span id="status" role="status" aria-live="polite"></span><button class="link" id="demoBtn" type="button" hidden></button></div>
+      <section class="result" id="result" hidden>
+        <div>
+          <label class="lbl" for="titleInput" data-i="newTitle"></label>
+          <div class="row2">
+            <input type="text" id="titleInput" spellcheck="false" autocomplete="off">
+            <button class="btn" id="copyTitleBtn" type="button" data-i="copyTitle"></button>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="copyBtn" type="button" data-i="copyList"></button>
+          <button class="btn" id="downloadBtn" type="button" data-i="download"></button>
+        </div>
+        <p class="how" data-i="how"></p>
+        <div class="preview" id="preview" tabindex="0"></div>
+        <div class="manual" id="manual" hidden>
+          <p data-i="copyFailed"></p>
+          <textarea id="manualText" readonly></textarea>
+        </div>
+      </section>
 
-  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+      <div class="status"><span id="hint" role="status" aria-live="polite"></span><button class="link" id="demoBtn" type="button" hidden></button></div>
+    </div>
+  </main>
+
+  <section class="sheet" id="catSheet" role="dialog" aria-modal="true" aria-labelledby="catTitle" hidden>
     <div class="sheet-head">
-      <h1 id="sheetTitle" data-i="orderTitle"></h1>
-      <button class="btn primary" id="doneBtn" type="button" data-i="done"></button>
+      <h1 id="catTitle" data-i="orderTitle"></h1>
+      <button class="btn primary" id="catDone" type="button" data-i="done"></button>
     </div>
     <div class="sheet-body">
       <p class="help" data-i="orderHelp"></p>
       <ul class="cats" id="cats"></ul>
+
+      <div class="card" id="editCard" hidden>
+        <h2 data-i="editTitle"></h2>
+        <input type="text" id="editInput" maxlength="40" spellcheck="false" autocomplete="off" data-ia="catName">
+        <div class="err" id="editErr" role="alert"></div>
+        <div class="btnrow" style="margin:0">
+          <button class="btn primary" id="editSave" type="button" data-i="save"></button>
+          <button class="btn" id="editCancel" type="button" data-i="cancel"></button>
+          <button class="btn" id="editDelete" type="button"></button>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2 data-i="newCat"></h2>
+        <div class="addrow">
+          <input type="text" id="newInput" maxlength="40" spellcheck="false" autocomplete="off" data-ip="catName" data-ia="catName">
+          <button class="btn" id="newAdd" type="button" data-i="add"></button>
+        </div>
+        <div class="err" id="newErr" role="alert"></div>
+      </div>
+
       <div class="opts">
         <label class="row"><span data-i="optLang"></span>
           <select id="langSel"><option value="auto" data-i="langAuto"></option><option value="en">English</option><option value="sv">Svenska</option></select>
@@ -170,10 +256,22 @@
         <label class="row check"><input type="checkbox" id="headsChk"><span data-i="optHeads"></span></label>
         <label class="row check"><input type="checkbox" id="azChk"><span data-i="optAz"></span></label>
       </div>
-      <div class="actions">
+      <div class="btnrow">
         <button class="btn" id="resetBtn" type="button"></button>
         <button class="btn" id="forgetBtn" type="button"></button>
       </div>
+    </div>
+  </section>
+
+  <section class="sheet" id="itemSheet" role="dialog" aria-modal="true" aria-labelledby="itemTitle" hidden>
+    <div class="sheet-head">
+      <h1 id="itemTitle" data-i="itemsTitle"></h1>
+      <button class="btn primary" id="itemDone" type="button" data-i="done"></button>
+    </div>
+    <div class="sheet-body">
+      <p class="help" data-i="itemsHelp"></p>
+      <label class="row check"><input type="checkbox" id="onlyUnknown"><span data-i="onlyUnknown"></span></label>
+      <ul class="rows" id="itemRows"></ul>
     </div>
   </section>
 </div>
@@ -483,12 +581,6 @@
     });
   });
 
-  var NAMES = {};
-  CATS.forEach(function (c) {
-    NAMES[words(c.en).join(' ')] = 1;
-    NAMES[words(c.sv).join(' ')] = 1;
-  });
-
   function scoreEntry(e, toks, joined, last) {
     var kw = e.kw;
     if (kw.indexOf(' ') > -1) {
@@ -518,6 +610,13 @@
     return best ? best + e.boost : 0;
   }
 
+  function validId(id, cats) {
+    if (CATS_BY_ID[id]) return true;
+    for (var i = 0; cats && i < cats.length; i++) if (cats[i].id === id) return true;
+    return false;
+  }
+
+  // opts: { lang:'en'|'sv', custom:{key:categoryId}, cats:[{id,name}] }
   function classify(line, opts) {
     opts = opts || {};
     var toks = tokenize(line);
@@ -527,7 +626,7 @@
     var res = { id: 'other', known: false, key: key, toks: core };
     if (!key) return res;
     var custom = opts.custom;
-    if (custom && custom[key] && CATS_BY_ID[custom[key]]) {
+    if (custom && custom[key] && validId(custom[key], opts.cats)) {
       res.id = custom[key]; res.known = true; return res;
     }
     var joined = ' ' + toks.map(function (t) { return t.n; }).join(' ') + ' ';
@@ -543,163 +642,384 @@
     return res;
   }
 
-  function catName(id, lang) {
+  function catName(id, lang, cats) {
     var c = CATS_BY_ID[id];
-    return c ? (lang === 'sv' ? c.sv : c.en) : id;
+    if (c) return lang === 'sv' ? c.sv : c.en;
+    for (var i = 0; cats && i < cats.length; i++) if (cats[i].id === id) return cats[i].name;
+    return id;
   }
 
-  function isHeading(line) {
-    var m = HEADING.exec(line);
-    return !!m && NAMES[words(m[1]).join(' ')] === 1;
-  }
+  // ---------- reading notes ----------
+  // An item is { text, kind: 'check' | 'bullet' | 'plain', checked }. Indentation / nesting is
+  // deliberately dropped: every item becomes a top-level item.
+  var HEADING_ANY = /^\s*#{1,6}\s+\S/;
+  var HRULE = /^\s*([-*_])(?:\s*\1){2,}\s*$/;
+  var LINE = /^[ \t\u00a0]*(?:([-*+•·▪◦])(?:[ \t]+|$)|(\d{1,3}[.)])(?:[ \t]+|$))?(?:(\[[ xX✓✔]?\]|[☐☑☒✓✔✅⬜])[ \t]*)?(.*)$/;
+  var CHECKED = /[xX✓✔☑☒✅]/;
 
-  function itemsOf(text) {
-    return String(text || '').split(/\r?\n/).filter(function (l) {
-      return l.trim() && !isHeading(l);
+  function parseText(text) {
+    var items = [];
+    String(text || '').split(/\r?\n/).forEach(function (raw) {
+      if (!raw.trim() || HEADING_ANY.test(raw) || HRULE.test(raw)) return;
+      var m = LINE.exec(raw), body = (m[4] || '').trim().replace(/\\([\\`*_#>+-])/g, '$1');   // undo our own Markdown escaping
+      if (!body) return;
+      items.push({ text: body, kind: m[3] ? 'check' : (m[1] || m[2]) ? 'bullet' : 'plain', checked: !!m[3] && CHECKED.test(m[3]) });
     });
+    return items;
   }
 
-  // Line without its list marker / checkbox, for display and note previews.
-  function plain(line) {
-    return String(line).replace(MARKER, '').trim();
+  function inlineText(node) {
+    var out = '';
+    (function walk(n) {
+      if (!n) return;
+      if (n.type === 'text') out += n.text || '';
+      else if (n.type === 'linebreak' || n.type === 'tab') out += ' ';
+      else if (Array.isArray(n.children)) n.children.forEach(walk);
+    })(node);
+    return out.replace(/\s+/g, ' ').trim();
   }
 
+  // Standard Notes "Super" notes store a serialized Lexical editor state. Check lists are
+  // `list` nodes with listType 'check' whose `listitem` children carry `checked`; nesting is a
+  // wrapper `listitem` that contains a nested `list`. Nested items are flattened into the result.
+  function parseSuper(str) {
+    var doc;
+    try { doc = JSON.parse(str); } catch (e) { return null; }
+    if (!doc || !doc.root || !Array.isArray(doc.root.children)) return null;
+    var items = [], paragraphs = [];
+    function walkList(list) {
+      var kind = list.listType === 'check' ? 'check' : 'bullet';
+      (list.children || []).forEach(function (li) {
+        if (!li) return;
+        if (li.type === 'list') { walkList(li); return; }
+        if (li.type !== 'listitem') return;
+        var own = [], nested = [];
+        (li.children || []).forEach(function (c) { (c && c.type === 'list' ? nested : own).push(c); });
+        var text = inlineText({ children: own });
+        if (text) items.push({ text: text, kind: kind, checked: kind === 'check' && !!li.checked });
+        nested.forEach(walkList);
+      });
+    }
+    (function walk(nodes) {
+      nodes.forEach(function (n) {
+        if (!n || typeof n !== 'object') return;
+        if (n.type === 'list') walkList(n);
+        else if (n.type === 'paragraph') { var t = inlineText(n); if (t) paragraphs.push({ text: t, kind: 'plain', checked: false }); }
+        else if (n.type !== 'heading' && Array.isArray(n.children)) walk(n.children);
+      });
+    })(doc.root.children);
+    return { items: items.length ? items : paragraphs };
+  }
+
+  function htmlToText(html) {
+    return String(html)
+      .replace(/<\s*(?:br|\/p|\/div|\/li|\/h[1-6])\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+  }
+
+  // note: { content: { title, text, noteType } } as delivered by the Standard Notes component relay.
+  // format: 'super' | 'text' | 'empty' | 'unsupported'
+  function parseNote(note) {
+    var c = (note && note.content) || {};
+    var text = typeof c.text === 'string' ? c.text : '';
+    var res = { items: [], format: 'empty', title: typeof c.title === 'string' ? c.title : '' };
+    var t = text.trim();
+    if (!t) return res;
+    if (c.noteType === 'super' || t.charAt(0) === '{') {
+      var sup = parseSuper(text);
+      if (sup) { res.items = sup.items; res.format = 'super'; return res; }
+      if (c.noteType === 'super') { res.format = 'unsupported'; return res; }
+    }
+    if (t.charAt(0) === '{' || t.charAt(0) === '[') {
+      try { JSON.parse(t); res.format = 'unsupported'; return res; } catch (e) { /* not JSON: ordinary text */ }
+    }
+    res.items = parseText(c.noteType === 'rich-text' ? htmlToText(text) : text);
+    res.format = 'text';
+    return res;
+  }
+
+  // ---------- sorting ----------
   function collator(lang) {
     try { return new Intl.Collator(lang, { sensitivity: 'base', numeric: true }); }
     catch (e) { return { compare: function (a, b) { return a < b ? -1 : a > b ? 1 : 0; } }; }
   }
 
-  // opts: { lang:'en'|'sv', order:[ids], headings:bool, az:bool, custom:{key:id} }
-  function sortText(text, opts) {
+  // opts: { lang, order:[ids], az:bool, custom:{key:id}, cats:[{id,name}] }
+  // -> { groups:[{id,name,items}], rows:[{text,key,id,known}], counts, unknown:[{text,key}], count }
+  function sortItems(items, opts) {
     opts = opts || {};
-    var lang = opts.lang === 'sv' ? 'sv' : 'en';
+    var lang = opts.lang === 'sv' ? 'sv' : 'en', cats = opts.cats || [];
     var order = (opts.order || DEFAULT_ORDER).slice();
-    var groups = {}, counts = {}, unknown = [], seen = {}, count = 0;
-
-    String(text || '').split(/\r?\n/).forEach(function (line, idx) {
-      if (!line.trim() || isHeading(line)) return;
-      var c = classify(line, { lang: lang, custom: opts.custom });
-      var item = { line: line.replace(/\s+$/, ''), idx: idx, sort: c.toks.map(function (t) { return t.r; }).join(' ') };
-      (groups[c.id] = groups[c.id] || []).push(item);
+    var groups = {}, counts = {}, unknown = [], seen = {}, rows = [];
+    items.forEach(function (it, idx) {
+      var c = classify(it.text, { lang: lang, custom: opts.custom, cats: cats });
+      var rec = { text: it.text, kind: it.kind, checked: !!it.checked, idx: idx,
+                  sort: c.toks.map(function (t) { return t.r; }).join(' ') || it.text.toLowerCase() };
+      (groups[c.id] = groups[c.id] || []).push(rec);
       counts[c.id] = (counts[c.id] || 0) + 1;
-      count++;
-      if (!c.known && c.key && !seen[c.key]) { seen[c.key] = 1; unknown.push({ line: item.line, key: c.key }); }
+      rows.push({ text: it.text, key: c.key, id: c.id, known: c.known });
+      if (!c.known && c.key && !seen[c.key]) { seen[c.key] = 1; unknown.push({ text: it.text, key: c.key }); }
     });
-
-    // Safety net: a category missing from the order must never drop lines.
+    // Safety net: a category missing from the order must never swallow items.
     Object.keys(groups).forEach(function (id) { if (order.indexOf(id) < 0) order.push(id); });
-
-    var coll = collator(lang), out = [], nGroups = 0;
+    var coll = collator(lang), out = [];
     order.forEach(function (id) {
       var g = groups[id];
       if (!g) return;
-      nGroups++;
       if (opts.az) g.sort(function (a, b) { return coll.compare(a.sort, b.sort) || a.idx - b.idx; });
-      if (opts.headings !== false) {
-        if (out.length) out.push('');
-        out.push('## ' + catName(id, lang));
-      }
-      g.forEach(function (it) { out.push(it.line); });
+      out.push({ id: id, name: catName(id, lang, cats), items: g });
     });
-    return { text: out.length ? out.join('\n') + '\n' : '', count: count, groups: nGroups, counts: counts, unknown: unknown };
+    return { groups: out, rows: rows, counts: counts, unknown: unknown, count: items.length };
   }
 
+  // ---------- writing the sorted copy ----------
+  function mdEscape(s) { return s.replace(/([\\`*_])/g, '\\$1'); }
+  function mdLine(it) {
+    var t = mdEscape(it.text);
+    if (it.kind === 'check') return '- [' + (it.checked ? 'x' : ' ') + '] ' + t;
+    if (it.kind === 'bullet') return '- ' + t;
+    return /^(?:[#>+-]|\d+[.)]\s)/.test(t) ? '\\' + t : t;
+  }
+  // o: { headings:bool, title:string|undefined }
+  function renderMarkdown(groups, o) {
+    o = o || {};
+    var out = [];
+    if (o.title) out.push('# ' + mdEscape(o.title), '');
+    groups.forEach(function (g) {
+      if (o.headings !== false) {
+        if (out.length && out[out.length - 1] !== '') out.push('');
+        out.push('## ' + mdEscape(g.name));
+      }
+      g.items.forEach(function (it) { out.push(mdLine(it)); });
+    });
+    return out.length ? out.join('\n') + '\n' : '';
+  }
+
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  // Markup in the shape Lexical itself exports, so pasting into a Super note creates real checkboxes.
+  function renderHtml(groups, o) {
+    o = o || {};
+    var out = [];
+    if (o.title) out.push('<h1>' + esc(o.title) + '</h1>');
+    groups.forEach(function (g) {
+      if (o.headings !== false) out.push('<h2>' + esc(g.name) + '</h2>');
+      var i = 0;
+      while (i < g.items.length) {
+        var kind = g.items[i].kind, run = [];
+        while (i < g.items.length && g.items[i].kind === kind) run.push(g.items[i++]);
+        if (kind === 'check') {
+          out.push('<ul __lexicallisttype="check">' + run.map(function (it, n) {
+            return '<li role="checkbox" tabindex="-1" aria-checked="' + (it.checked ? 'true' : 'false') + '" value="' + (n + 1) + '">' + esc(it.text) + '</li>';
+          }).join('') + '</ul>');
+        } else if (kind === 'bullet') {
+          out.push('<ul>' + run.map(function (it) { return '<li>' + esc(it.text) + '</li>'; }).join('') + '</ul>');
+        } else {
+          run.forEach(function (it) { out.push('<p>' + esc(it.text) + '</p>'); });
+        }
+      }
+    });
+    return out.join('');
+  }
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  // 2026-12-08 14.32 : no colon, so the same text works as a file name on Windows
+  function stamp(d) {
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + '.' + pad(d.getMinutes());
+  }
+  function sortedTitle(title, d, lang) {
+    var base = String(title || '').replace(/\s+/g, ' ').trim() || (lang === 'sv' ? 'Namnlös' : 'Untitled');
+    return (lang === 'sv' ? 'Sorterad ' : 'Sorted ') + base + ' ' + stamp(d);
+  }
+  function fileName(title) {
+    var base = String(title).replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '');
+    return (base.slice(0, 120).replace(/[. ]+$/, '') || 'Sorted list') + '.md';
+  }
+
+  // ---------- settings and user-defined categories ----------
+  var BUILTIN_NAMES = {};
+  CATS.forEach(function (c) { BUILTIN_NAMES[words(c.en).join(' ')] = 1; BUILTIN_NAMES[words(c.sv).join(' ')] = 1; });
+
+  function cleanName(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, 40); }
+  function nameKey(s) { return words(s).join(' ') || s.toLowerCase(); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function randomId() { return 'u_' + (Math.random().toString(36) + '00000000').slice(2, 10); }
+
   function sanitizeSettings(raw) {
-    var s = { lang: 'auto', order: DEFAULT_ORDER.slice(), headings: true, az: false, custom: {} };
-    if (!raw || typeof raw !== 'object') return s;
+    var s = { v: 2, lang: 'auto', order: [], headings: true, az: false, custom: {}, cats: [] };
+    raw = raw && typeof raw === 'object' ? raw : {};
     if (raw.lang === 'en' || raw.lang === 'sv') s.lang = raw.lang;
     if (typeof raw.headings === 'boolean') s.headings = raw.headings;
     if (typeof raw.az === 'boolean') s.az = raw.az;
-    if (Array.isArray(raw.order)) {
-      var seen = {}, out = [];
-      raw.order.forEach(function (id) {
-        if (CATS_BY_ID[id] && !seen[id]) { seen[id] = 1; out.push(id); }
+
+    var ids = {}, names = {};
+    if (Array.isArray(raw.cats)) {
+      raw.cats.forEach(function (c) {
+        if (!c || typeof c.id !== 'string' || typeof c.name !== 'string') return;
+        var name = cleanName(c.name), k = nameKey(name);
+        if (!/^u_[a-z0-9]{4,16}$/.test(c.id) || !name || ids[c.id] || names[k] || BUILTIN_NAMES[k]) return;
+        ids[c.id] = 1; names[k] = 1; s.cats.push({ id: c.id, name: name });
       });
-      DEFAULT_ORDER.forEach(function (id) { if (!seen[id]) out.push(id); });
-      s.order = out;
     }
+    var valid = {};
+    DEFAULT_ORDER.forEach(function (id) { valid[id] = 1; });
+    s.cats.forEach(function (c) { valid[c.id] = 1; });
+
+    var seen = {};
+    (Array.isArray(raw.order) ? raw.order : []).forEach(function (id) {
+      if (valid[id] && !seen[id]) { seen[id] = 1; s.order.push(id); }
+    });
+    DEFAULT_ORDER.forEach(function (id) { if (!seen[id]) { seen[id] = 1; s.order.push(id); } });
+    s.cats.forEach(function (c) {
+      if (seen[c.id]) return;
+      var at = s.order.indexOf('other');
+      if (at < 0) s.order.push(c.id); else s.order.splice(at, 0, c.id);
+    });
+
     if (raw.custom && typeof raw.custom === 'object') {
-      Object.keys(raw.custom).forEach(function (k) {
-        if (CATS_BY_ID[raw.custom[k]]) s.custom[k] = raw.custom[k];
+      Object.keys(raw.custom).slice(0, 3000).forEach(function (k) {
+        if (typeof raw.custom[k] === 'string' && valid[raw.custom[k]]) s.custom[k] = raw.custom[k];
       });
     }
     return s;
   }
 
+  function nameProblem(S, name, exceptId) {
+    var clean = cleanName(name);
+    if (!clean) return 'empty';
+    var k = nameKey(clean);
+    if (BUILTIN_NAMES[k]) return 'duplicate';
+    for (var i = 0; i < S.cats.length; i++) if (S.cats[i].id !== exceptId && nameKey(S.cats[i].name) === k) return 'duplicate';
+    return null;
+  }
+  // The functions below return { ok, error, settings, id } and never mutate their input.
+  function addCategory(S, name, makeId) {
+    var problem = nameProblem(S, name);
+    if (problem) return { ok: false, error: problem, settings: S };
+    var s = clone(S), id = (makeId || randomId)();
+    while (!/^u_[a-z0-9]{4,16}$/.test(id) || s.cats.some(function (c) { return c.id === id; })) id = randomId();
+    s.cats.push({ id: id, name: cleanName(name) });
+    var at = s.order.indexOf('other');
+    if (at < 0) s.order.push(id); else s.order.splice(at, 0, id);
+    return { ok: true, settings: s, id: id };
+  }
+  function renameCategory(S, id, name) {
+    var problem = nameProblem(S, name, id);
+    if (problem) return { ok: false, error: problem, settings: S };
+    var s = clone(S), c = s.cats.filter(function (x) { return x.id === id; })[0];
+    if (!c) return { ok: false, error: 'missing', settings: S };
+    c.name = cleanName(name);
+    return { ok: true, settings: s, id: id };
+  }
+  function deleteCategory(S, id) {
+    var s = clone(S);
+    s.cats = s.cats.filter(function (c) { return c.id !== id; });
+    s.order = s.order.filter(function (x) { return x !== id; });
+    Object.keys(s.custom).forEach(function (k) { if (s.custom[k] === id) delete s.custom[k]; });
+    return { ok: true, settings: s };
+  }
+  // [{id, name, builtin}] in the user's order, names in the given language
+  function categoryList(S, lang) {
+    return S.order.map(function (id) { return { id: id, name: catName(id, lang, S.cats), builtin: !!CATS_BY_ID[id] }; });
+  }
+
   var api = {
     CATS: CATS, CATS_BY_ID: CATS_BY_ID, DEFAULT_ORDER: DEFAULT_ORDER,
-    catName: catName, classify: classify, sortText: sortText, itemsOf: itemsOf, plain: plain,
-    isHeading: isHeading, sanitizeSettings: sanitizeSettings, _index: INDEX
+    classify: classify, catName: catName, categoryList: categoryList,
+    parseText: parseText, parseSuper: parseSuper, parseNote: parseNote,
+    sortItems: sortItems, renderMarkdown: renderMarkdown, renderHtml: renderHtml,
+    stamp: stamp, sortedTitle: sortedTitle, fileName: fileName,
+    sanitizeSettings: sanitizeSettings, addCategory: addCategory, renameCategory: renameCategory, deleteCategory: deleteCategory,
+    _index: INDEX
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.GroceryEngine = api;
 })(typeof self !== 'undefined' ? self : this);
 </script>
 <script>
-/* Grocery Sorter: editor UI. Talks to Standard Notes through the official ComponentRelay. */
+/* Grocery Sorter: toolbar panel UI. Talks to Standard Notes through the official ComponentRelay.
+   The plugin only ever READS the working note. It prepares a sorted copy (title, clipboard,
+   .md download); it never saves, creates or deletes any item. */
 (function () {
   'use strict';
 
   var G = window.GroceryEngine;
-  var LS_KEY = 'grocery-sorter:settings:v1';
+  var LS_KEY = 'grocery-sorter:settings:v2';
 
   function $(id) { return document.getElementById(id); }
-  var ta = $('text'), sortBtn = $('sortBtn'), undoBtn = $('undoBtn'), catBtn = $('catBtn');
-  var statusEl = $('status'), sheet = $('sheet'), list = $('cats');
-  var langSel = $('langSel'), headsChk = $('headsChk'), azChk = $('azChk');
-  var resetBtn = $('resetBtn'), forgetBtn = $('forgetBtn'), demoBtn = $('demoBtn');
+  var el = {};
+  ['inner', 'noteName', 'noteMeta', 'itemsBtn', 'catBtn', 'sortBtn', 'result', 'titleInput', 'copyTitleBtn', 'copyBtn',
+   'downloadBtn', 'preview', 'manual', 'manualText', 'hint', 'demoBtn', 'catSheet', 'catDone', 'cats', 'editCard',
+   'editInput', 'editErr', 'editSave', 'editCancel', 'editDelete', 'newInput', 'newAdd', 'newErr', 'langSel', 'headsChk',
+   'azChk', 'resetBtn', 'forgetBtn', 'itemSheet', 'itemDone', 'onlyUnknown', 'itemRows'].forEach(function (id) { el[id] = $(id); });
 
   // ---------- strings ----------
   var I18N = {
     en: {
-      sort: 'Sort', undo: 'Undo', categories: 'Categories',
-      sortTip: 'Sort the list by category (Ctrl+Enter)',
-      placeholder: 'One item per line, then tap Sort.',
-      waiting: 'Waiting for Standard Notes…',
+      untitled: 'Untitled', fmtSuper: 'Super note', fmtText: 'Text note',
+      unknownCount: '{n} not recognised',
+      noItems: 'No items found in this note.',
+      unsupported: 'This note type isn’t supported. Super notes and plain or Markdown text notes work.',
+      waiting: 'Waiting for Standard Notes… If it asks, allow access to the working note.',
       demo: 'Demo mode: not connected to Standard Notes.', demoBtn: 'Try the demo',
-      locked: 'This note is locked, so it can’t be changed.',
-      nothing: 'Nothing to sort yet.',
-      sorted: 'Sorted {items} into {groups}.',
-      unknownCount: '{n} not recognised.',
-      undone: 'Restored the previous order.',
-      learned: 'Learned “{item}”.',
-      unknownIntro: 'Not recognised. Pick a category and I’ll remember it:',
-      choose: 'Choose…',
-      orderTitle: 'Category order', done: 'Done',
-      orderHelp: 'Items are sorted top to bottom in this order. Drag the handle or use the arrows.',
-      moveUp: 'Move up', moveDown: 'Move down', grip: 'Drag to reorder',
-      optLang: 'Language', langAuto: 'Automatic',
-      optHeads: 'Show category headings', optAz: 'Sort A–Z within each category',
-      resetOrder: 'Reset order', forget: 'Forget learned items ({n})', confirm: 'Tap again to confirm',
-      item: 'item', items: 'items', category: 'category', categoriesN: 'categories'
+      items: 'Items', categories: 'Categories', makeCopy: 'Make sorted copy',
+      newTitle: 'Title for the new note', copyTitle: 'Copy title', copyList: 'Copy list', download: 'Download .md',
+      how: 'Plugins can’t create notes in Standard Notes, and this one never edits yours. Paste into a new note, or import the downloaded file (Account menu → Import); its name becomes the title.',
+      copiedList: 'List copied. Create a new note and paste it.', copiedTitle: 'Title copied.',
+      copyFailed: 'Couldn’t copy automatically. Select the text below and copy it.',
+      downloaded: 'Downloaded “{name}”. Import it from the Account menu.',
+      orderTitle: 'Categories', done: 'Done',
+      orderHelp: 'Items are sorted top to bottom in this order. Drag the handle or use the arrows. Your own categories are in bold.',
+      moveUp: 'Move up', moveDown: 'Move down', grip: 'Drag to reorder', edit: 'Edit',
+      editTitle: 'Edit category', save: 'Save', cancel: 'Cancel', del: 'Delete',
+      newCat: 'New category', catName: 'Category name', add: 'Add',
+      errEmpty: 'Enter a name.', errDuplicate: 'That name is already in use.',
+      optLang: 'Language', langAuto: 'Automatic', optHeads: 'Show category headings', optAz: 'Sort A–Z within each category',
+      resetOrder: 'Reset order', forget: 'Forget item choices ({n})', confirm: 'Tap again to confirm',
+      itemsTitle: 'Items',
+      itemsHelp: 'Choose which category an item goes in, including your own. Your choices are saved to your account and used on all your devices.',
+      onlyUnknown: 'Only items not recognised', autoCat: 'Automatic: {cat}', autoUnknown: 'Automatic: not recognised',
+      noRows: 'Nothing to show.',
+      nItem: 'item', nItems: 'items', nCat: 'category', nCats: 'categories'
     },
     sv: {
-      sort: 'Sortera', undo: 'Ångra', categories: 'Kategorier',
-      sortTip: 'Sortera listan efter kategori (Ctrl+Enter)',
-      placeholder: 'En vara per rad, tryck sedan på Sortera.',
-      waiting: 'Väntar på Standard Notes…',
+      untitled: 'Namnlös', fmtSuper: 'Super-anteckning', fmtText: 'Textanteckning',
+      unknownCount: '{n} känns inte igen',
+      noItems: 'Hittade inga varor i anteckningen.',
+      unsupported: 'Anteckningstypen stöds inte. Super-anteckningar och vanliga text- eller Markdown-anteckningar fungerar.',
+      waiting: 'Väntar på Standard Notes… Om du blir tillfrågad, tillåt åtkomst till den aktuella anteckningen.',
       demo: 'Demoläge: inte ansluten till Standard Notes.', demoBtn: 'Prova demon',
-      locked: 'Anteckningen är låst och kan inte ändras.',
-      nothing: 'Inget att sortera ännu.',
-      sorted: 'Sorterade {items} i {groups}.',
-      unknownCount: '{n} känns inte igen.',
-      undone: 'Tidigare ordning återställd.',
-      learned: 'Lärde mig ”{item}”.',
-      unknownIntro: 'Känns inte igen. Välj en kategori så kommer jag ihåg den:',
-      choose: 'Välj…',
-      orderTitle: 'Kategoriordning', done: 'Klar',
-      orderHelp: 'Varorna sorteras uppifrån och ned i den här ordningen. Dra i handtaget eller använd pilarna.',
-      moveUp: 'Flytta upp', moveDown: 'Flytta ned', grip: 'Dra för att ändra ordning',
-      optLang: 'Språk', langAuto: 'Automatiskt',
-      optHeads: 'Visa kategorirubriker', optAz: 'Sortera A–Ö inom varje kategori',
-      resetOrder: 'Återställ ordning', forget: 'Glöm inlärda varor ({n})', confirm: 'Tryck igen för att bekräfta',
-      item: 'vara', items: 'varor', category: 'kategori', categoriesN: 'kategorier'
+      items: 'Varor', categories: 'Kategorier', makeCopy: 'Skapa sorterad kopia',
+      newTitle: 'Rubrik för den nya anteckningen', copyTitle: 'Kopiera rubrik', copyList: 'Kopiera lista', download: 'Ladda ner .md',
+      how: 'Tillägg kan inte skapa anteckningar i Standard Notes, och det här ändrar aldrig din. Klistra in i en ny anteckning, eller importera den nedladdade filen (kontomenyn → Import); filnamnet blir rubriken.',
+      copiedList: 'Listan kopierad. Skapa en ny anteckning och klistra in den.', copiedTitle: 'Rubriken kopierad.',
+      copyFailed: 'Kunde inte kopiera automatiskt. Markera texten nedan och kopiera den.',
+      downloaded: 'Laddade ner ”{name}”. Importera den via kontomenyn.',
+      orderTitle: 'Kategorier', done: 'Klar',
+      orderHelp: 'Varorna sorteras uppifrån och ned i den här ordningen. Dra i handtaget eller använd pilarna. Dina egna kategorier står i fetstil.',
+      moveUp: 'Flytta upp', moveDown: 'Flytta ned', grip: 'Dra för att ändra ordning', edit: 'Redigera',
+      editTitle: 'Redigera kategori', save: 'Spara', cancel: 'Avbryt', del: 'Ta bort',
+      newCat: 'Ny kategori', catName: 'Kategorinamn', add: 'Lägg till',
+      errEmpty: 'Ange ett namn.', errDuplicate: 'Namnet används redan.',
+      optLang: 'Språk', langAuto: 'Automatiskt', optHeads: 'Visa kategorirubriker', optAz: 'Sortera A–Ö inom varje kategori',
+      resetOrder: 'Återställ ordning', forget: 'Glöm varuval ({n})', confirm: 'Tryck igen för att bekräfta',
+      itemsTitle: 'Varor',
+      itemsHelp: 'Välj vilken kategori en vara hör till, även dina egna. Valen sparas på ditt konto och används på alla dina enheter.',
+      onlyUnknown: 'Bara varor som inte känns igen', autoCat: 'Automatiskt: {cat}', autoUnknown: 'Automatiskt: känns inte igen',
+      noRows: 'Inget att visa.',
+      nItem: 'vara', nItems: 'varor', nCat: 'kategori', nCats: 'kategorier'
     }
   };
 
-  var S = G.sanitizeSettings(null);            // settings (synced through the plugin's component data)
-  var relay = null, note = null, noteId = null, locked = false, demo = false;
-  var lastSaved = '', undoText = null, lastSorted = null, dirty = false;
+  // ---------- state ----------
+  var S = G.sanitizeSettings(null);   // settings, synced through the plugin's component data
+  var relay = null, demo = false;
+  var raw = null;                     // the working note as delivered by Standard Notes
+  var parsed = { items: [], format: 'empty', title: '' };
+  var model = G.sortItems([], {});
+  var result = null;                  // { when } once "Make sorted copy" has been pressed
+  var sheet = null;                   // 'cats' | 'items' | null
+  var editingId = null;
 
   function deviceLang() {
     var l = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
@@ -714,180 +1034,181 @@
     return s;
   }
   function plural(n, one, many) { return n + ' ' + t(n === 1 ? one : many); }
+  function setHint(msg) { el.hint.textContent = msg || ''; }
+  function nameOf(id) { return G.catName(id, lang(), S.cats); }
+  function sortOpts() { return { lang: lang(), order: S.order, az: S.az, custom: S.custom, cats: S.cats }; }
 
   function applyLang() {
     document.documentElement.lang = lang();
-    [].forEach.call(document.querySelectorAll('[data-i]'), function (el) { el.textContent = t(el.getAttribute('data-i')); });
-    [].forEach.call(document.querySelectorAll('[data-ip]'), function (el) { el.placeholder = t(el.getAttribute('data-ip')); });
-    sortBtn.title = t('sortTip');
-    resetBtn.textContent = t('resetOrder');
-    demoBtn.textContent = t('demoBtn');
-    forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length });
-    if (!sheet.hidden) renderPanel();
+    [].forEach.call(document.querySelectorAll('[data-i]'), function (n) { n.textContent = t(n.getAttribute('data-i')); });
+    [].forEach.call(document.querySelectorAll('[data-ip]'), function (n) { n.placeholder = t(n.getAttribute('data-ip')); });
+    [].forEach.call(document.querySelectorAll('[data-ia]'), function (n) { n.setAttribute('aria-label', t(n.getAttribute('data-ia'))); });
+    el.resetBtn.textContent = t('resetOrder');
+    el.editDelete.textContent = t('del');
+    el.demoBtn.textContent = t('demoBtn');
+    updateForgetLabel();
   }
+  function updateForgetLabel() { el.forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length }); }
 
-  // ---------- settings ----------
+  // ---------- settings (synced with the Standard Notes account through component data) ----------
   function loadSettings() {
-    var raw = null;
-    if (relay) { try { raw = relay.getComponentDataValueForKey('settings'); } catch (e) { raw = null; } }
-    if (!raw) { try { raw = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { raw = null; } }
-    S = G.sanitizeSettings(raw);
-    langSel.value = S.lang; headsChk.checked = S.headings; azChk.checked = S.az;
+    var stored = null;
+    if (relay) { try { stored = relay.getComponentDataValueForKey('settings'); } catch (e) { stored = null; } }
+    if (!stored) { try { stored = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { stored = null; } }  // blocked inside the sandboxed frame; fine
+    S = G.sanitizeSettings(stored);
+    el.langSel.value = S.lang; el.headsChk.checked = S.headings; el.azChk.checked = S.az;
     applyLang();
+    recompute();
   }
   function saveSettings() {
-    dirty = true;
     try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { /* storage may be blocked */ }
     if (relay) { try { relay.setComponentDataValueForKey('settings', S); } catch (e) { /* host without component data */ } }
-    forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length });
+    updateForgetLabel();
+  }
+  function changed() { saveSettings(); recompute(); }
+
+  // ---------- reading the working note ----------
+  function onNote(item) {
+    if (!item || item.isMetadataUpdate) return;
+    var fresh = !raw || item.uuid !== raw.uuid;
+    raw = item;
+    parsed = G.parseNote(item);
+    if (fresh) { result = null; el.result.hidden = true; el.manual.hidden = true; setHint(''); }
+    el.demoBtn.hidden = true;
+    recompute();
   }
 
-  // ---------- note I/O ----------
-  function setStatus(msg) { statusEl.textContent = msg || ''; }
-
-  function setText(v) {
-    var a = ta.selectionStart, b = ta.selectionEnd, focused = document.activeElement === ta;
-    ta.value = v;
-    if (focused) { try { ta.setSelectionRange(Math.min(a, v.length), Math.min(b, v.length)); } catch (e) { /* ignore */ } }
+  function recompute() {
+    model = G.sortItems(parsed.items, sortOpts());
+    renderHeader();
+    if (result && !parsed.items.length) { result = null; el.result.hidden = true; el.manual.hidden = true; }
+    if (result) renderPreview();
+    if (sheet === 'items') renderItems();
+    if (sheet === 'cats') renderCats();
+    fit();
   }
 
-  function isLocked(item) {
-    try { var d = item.content.appData['org.standardnotes.sn']; return !!(d && d.locked); } catch (e) { return false; }
-  }
-
-  function applyNote(item) {
-    note = item;
-    locked = isLocked(item);
-    ta.disabled = false;
-    ta.readOnly = locked;
-    if (item.isMetadataUpdate) { updateButtons(); return; }
-    var incoming = item.content && typeof item.content.text === 'string' ? item.content.text : '';
-    var fresh = item.uuid !== noteId;
-    noteId = item.uuid;
-    demoBtn.hidden = true;
-    if (fresh) { undoText = null; lastSorted = null; hideUnknown(); setStatus(locked ? t('locked') : ''); }
-    // Ignore the echo of our own save; accept note switches and edits that came from another device.
-    if (fresh || (incoming !== ta.value && incoming !== lastSaved)) setText(incoming);
-    lastSaved = incoming;
-    updateButtons();
-  }
-
-  function previewOf(text) {
-    return G.itemsOf(text).map(G.plain).join(', ').slice(0, 80);
-  }
-
-  function save() {
-    if (!relay || !note || locked) return;
-    var n = note;          // capture: `note` may be replaced before the debounced presave runs
-    relay.saveItemWithPresave(n, function () {
-      var text = ta.value;
-      lastSaved = text;
-      n.content.text = text;
-      n.content.preview_plain = previewOf(text);
-      n.content.preview_html = null;
-    });
-  }
-
-  // ---------- actions ----------
-  function engineOpts() {
-    return { lang: lang(), order: S.order, headings: S.headings, az: S.az, custom: S.custom };
-  }
-
-  function updateButtons() {
-    sortBtn.disabled = ta.disabled || locked;
-    undoBtn.disabled = locked || undoText == null || ta.value !== lastSorted;
-  }
-
-  function doSort() {
-    if (ta.disabled || locked) return;
-    var before = ta.value, r = G.sortText(before, engineOpts());
-    if (!r.count) { setStatus(t('nothing')); return; }
-    if (G.itemsOf(r.text).length !== r.count) return;       // safety net: never rewrite the note if a line would be lost
-    if (r.text !== before) {
-      if (before !== lastSorted) undoText = before;
-      setText(r.text);
-      save();
+  function renderHeader() {
+    var meta;
+    if (!raw) { el.noteName.textContent = 'Grocery Sorter'; meta = ''; }
+    else {
+      el.noteName.textContent = parsed.title || t('untitled');
+      if (parsed.format === 'unsupported') meta = t('unsupported');
+      else if (!parsed.items.length) meta = t('noItems');
+      else {
+        var parts = [parsed.format === 'super' ? t('fmtSuper') : t('fmtText'), plural(parsed.items.length, 'nItem', 'nItems')];
+        if (model.unknown.length) parts.push(t('unknownCount', { n: model.unknown.length }));
+        meta = parts.join(' · ');
+      }
     }
-    lastSorted = r.text;
-    renderUnknown(r.unknown);
-    var msg = t('sorted', { items: plural(r.count, 'item', 'items'), groups: plural(r.groups, 'category', 'categoriesN') });
-    if (r.unknown.length) msg += ' ' + t('unknownCount', { n: r.unknown.length });
-    setStatus(msg);
-    updateButtons();
+    el.noteMeta.textContent = meta;
+    el.sortBtn.disabled = !(raw && parsed.items.length);
+    el.itemsBtn.disabled = !(raw && parsed.items.length);
   }
 
-  function doUndo() {
-    if (undoBtn.disabled) return;
-    setText(undoText);
-    undoText = null; lastSorted = null;
-    save(); hideUnknown(); setStatus(t('undone')); updateButtons();
-  }
-
-  // ---------- "teach it" strip ----------
-  function hideUnknown() { $('unknown').hidden = true; $('unkList').textContent = ''; }
-
-  function fillCategorySelect(sel, withPlaceholder) {
-    sel.textContent = '';
-    if (withPlaceholder) {
-      var o = document.createElement('option');
-      o.value = ''; o.textContent = t('choose'); sel.appendChild(o);
-    }
-    S.order.forEach(function (id) {
-      var op = document.createElement('option');
-      op.value = id; op.textContent = G.catName(id, lang()); sel.appendChild(op);
-    });
-  }
-
-  function renderUnknown(items) {
-    var ul = $('unkList');
-    ul.textContent = '';
-    if (!items.length) { $('unknown').hidden = true; return; }
-    items.forEach(function (u) {
-      var li = document.createElement('li'), name = document.createElement('span'), sel = document.createElement('select');
-      name.className = 'item'; name.textContent = G.plain(u.line);
-      fillCategorySelect(sel, true);
-      sel.addEventListener('change', function () {
-        if (!sel.value) return;
-        S.custom[u.key] = sel.value;
-        saveSettings();
-        doSort();
-        setStatus(t('learned', { item: G.plain(u.line) }));
+  // ---------- the sorted copy ----------
+  function renderPreview() {
+    var box = el.preview;
+    box.textContent = '';
+    model.groups.forEach(function (g) {
+      if (S.headings) { var h = document.createElement('h3'); h.textContent = g.name; box.appendChild(h); }
+      var ul = document.createElement('ul');
+      g.items.forEach(function (it) {
+        var li = document.createElement('li'), mark = document.createElement('span'), txt = document.createElement('span');
+        mark.className = it.kind === 'check' ? 'box' + (it.checked ? ' on' : '') : it.kind === 'bullet' ? 'dot' : 'gap';
+        txt.className = 't'; txt.textContent = it.text;
+        if (it.kind === 'check' && it.checked) li.className = 'done';
+        li.appendChild(mark); li.appendChild(txt); ul.appendChild(li);
       });
-      li.appendChild(name); li.appendChild(sel); ul.appendChild(li);
+      box.appendChild(ul);
     });
-    $('unknown').hidden = false;
   }
 
-  // ---------- category order sheet ----------
+  function makeCopy() {
+    if (el.sortBtn.disabled) return;
+    result = { when: new Date() };
+    el.titleInput.value = G.sortedTitle(parsed.title, result.when, lang());
+    el.result.hidden = false; el.manual.hidden = true;
+    setHint('');
+    renderPreview();
+    fit();
+  }
+
+  // Copy with both flavours: rich HTML (pastes as real Super checkboxes) and Markdown text.
+  // Uses a copy event on a selected, read-only textarea, which works inside sandboxed iframes.
+  function copyRich(html, text) {
+    var ta = document.createElement('textarea'), ok = false;
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.select(); try { ta.setSelectionRange(0, text.length); } catch (e) { /* ignore */ }
+    function onCopy(e) {
+      if (html != null) e.clipboardData.setData('text/html', html);
+      e.clipboardData.setData('text/plain', text);
+      e.preventDefault();
+    }
+    document.addEventListener('copy', onCopy, true);
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    document.removeEventListener('copy', onCopy, true);
+    document.body.removeChild(ta);
+    return ok;
+  }
+  function copyOut(html, text, okMsg) {
+    if (copyRich(html, text)) { setHint(okMsg); return; }
+    function manual() {
+      el.manual.hidden = false; el.manualText.value = text;
+      el.manualText.focus(); el.manualText.select();
+      setHint(t('copyFailed')); fit();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { setHint(okMsg); }, manual);
+    else manual();
+  }
+
+  function copyList() {
+    el.manual.hidden = true;
+    copyOut(G.renderHtml(model.groups, { headings: S.headings }), G.renderMarkdown(model.groups, { headings: S.headings }), t('copiedList'));
+  }
+  function copyTitle() {
+    var title = el.titleInput.value.trim() || G.sortedTitle(parsed.title, (result && result.when) || new Date(), lang());
+    el.titleInput.value = title;
+    copyOut(null, title, t('copiedTitle'));
+  }
+
+  function download() {
+    var name = G.fileName(el.titleInput.value || G.sortedTitle(parsed.title, new Date(), lang()));
+    var blob = new Blob([G.renderMarkdown(model.groups, { headings: S.headings })], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+    setHint(t('downloaded', { name: name }));
+  }
+
+  // ---------- categories sheet ----------
   var ICON_UP = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 14l6-6 6 6"/></svg>';
   var ICON_DOWN = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10l6 6 6-6"/></svg>';
+  var ICON_EDIT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>';
   var ICON_GRIP = '<svg width="14" height="22" viewBox="0 0 14 22" fill="currentColor" aria-hidden="true"><circle cx="4" cy="5" r="1.6"/><circle cx="10" cy="5" r="1.6"/><circle cx="4" cy="11" r="1.6"/><circle cx="10" cy="11" r="1.6"/><circle cx="4" cy="17" r="1.6"/><circle cx="10" cy="17" r="1.6"/></svg>';
 
-  var countsCache = null;
-  function categoryCounts() {
-    var key = ta.value + '\u0000' + lang() + '\u0000' + JSON.stringify(S.custom);
-    if (!countsCache || countsCache.key !== key) countsCache = { key: key, counts: G.sortText(ta.value, engineOpts()).counts };
-    return countsCache.counts;
-  }
-
-  function renderPanel() {
-    var counts = categoryCounts();
+  function renderCats() {
+    var list = el.cats, cats = G.categoryList(S, lang());
     list.textContent = '';
-    S.order.forEach(function (id, i) {
+    cats.forEach(function (c, i) {
       var li = document.createElement('li');
-      li.setAttribute('data-id', id);
-      li.innerHTML = '<span class="grip" title="" aria-hidden="true">' + ICON_GRIP + '</span>' +
-        '<span class="name"></span><span class="count"></span>' +
-        '<button type="button" class="icon up">' + ICON_UP + '</button>' +
-        '<button type="button" class="icon down">' + ICON_DOWN + '</button>';
-      var catName = G.catName(id, lang());
+      li.setAttribute('data-id', c.id);
+      li.innerHTML = '<span class="grip" aria-hidden="true">' + ICON_GRIP + '</span><span class="name"></span><span class="count"></span>' +
+        (c.builtin ? '<span class="icon-sp"></span>' : '<button type="button" class="icon edit">' + ICON_EDIT + '</button>') +
+        '<button type="button" class="icon up">' + ICON_UP + '</button><button type="button" class="icon down">' + ICON_DOWN + '</button>';
       li.querySelector('.grip').title = t('grip');
-      li.querySelector('.name').textContent = catName;
-      li.querySelector('.count').textContent = counts[id] ? String(counts[id]) : '';
+      var nm = li.querySelector('.name');
+      nm.textContent = c.name; if (!c.builtin) nm.className = 'name mine';
+      li.querySelector('.count').textContent = model.counts[c.id] ? String(model.counts[c.id]) : '';
+      var edit = li.querySelector('.edit');
+      if (edit) { edit.setAttribute('aria-label', t('edit') + ': ' + c.name); edit.title = t('edit'); }
       var up = li.querySelector('.up'), down = li.querySelector('.down');
-      up.setAttribute('aria-label', t('moveUp') + ': ' + catName); up.title = t('moveUp');
-      down.setAttribute('aria-label', t('moveDown') + ': ' + catName); down.title = t('moveDown');
-      up.disabled = i === 0; down.disabled = i === S.order.length - 1;
+      up.setAttribute('aria-label', t('moveUp') + ': ' + c.name); up.title = t('moveUp');
+      down.setAttribute('aria-label', t('moveDown') + ': ' + c.name); down.title = t('moveDown');
+      up.disabled = i === 0; down.disabled = i === cats.length - 1;
       list.appendChild(li);
     });
   }
@@ -896,66 +1217,85 @@
     var i = S.order.indexOf(id), j = i + dir;
     if (i < 0 || j < 0 || j >= S.order.length) return;
     S.order.splice(i, 1); S.order.splice(j, 0, id);
-    saveSettings(); renderPanel();
-    var row = list.querySelector('li[data-id="' + id + '"]');
-    var b = row && (row.querySelector(dir < 0 ? '.up' : '.down'));
+    changed();
+    var row = el.cats.querySelector('li[data-id="' + id + '"]');
+    var b = row && row.querySelector(dir < 0 ? '.up' : '.down');
     if (b && b.disabled) b = row.querySelector(dir < 0 ? '.down' : '.up');
     if (b) b.focus();
   }
 
-  list.addEventListener('click', function (e) {
+  el.cats.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b || b.disabled) return;
-    move(b.parentNode.getAttribute('data-id'), b.classList.contains('up') ? -1 : 1);
+    var id = b.parentNode.getAttribute('data-id');
+    if (b.classList.contains('edit')) startEdit(id);
+    else move(id, b.classList.contains('up') ? -1 : 1);
   });
 
-  // Pointer-based drag and drop (mouse, pen and touch). Capture sits on the list, not the row,
+  // Pointer-based drag and drop (mouse, pen, touch). Capture sits on the list, not the row,
   // so moving rows around in the DOM can't drop the capture.
   var drag = null;
-  list.addEventListener('pointerdown', function (e) {
+  el.cats.addEventListener('pointerdown', function (e) {
     var g = e.target.closest ? e.target.closest('.grip') : null;
     if (!g || (e.pointerType === 'mouse' && e.button !== 0)) return;
     drag = { row: g.parentNode, pid: e.pointerId };
     drag.row.classList.add('dragging');
-    try { list.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+    try { el.cats.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
     e.preventDefault();
   });
-  list.addEventListener('pointermove', function (e) {
+  el.cats.addEventListener('pointermove', function (e) {
     if (!drag || e.pointerId !== drag.pid) return;
-    var box = list.parentNode.getBoundingClientRect();
-    if (e.clientY < box.top + 40) list.parentNode.scrollTop -= 14;
-    else if (e.clientY > box.bottom - 40) list.parentNode.scrollTop += 14;
-    var el = document.elementFromPoint(e.clientX, e.clientY);
-    var over = el && el.closest ? el.closest('#cats > li') : null;
+    var body = el.cats.parentNode, box = body.getBoundingClientRect();
+    if (e.clientY < box.top + 40) body.scrollTop -= 14;
+    else if (e.clientY > box.bottom - 40) body.scrollTop += 14;
+    var hit = document.elementFromPoint(e.clientX, e.clientY);
+    var over = hit && hit.closest ? hit.closest('#cats > li') : null;
     if (!over || over === drag.row) return;
     var r = over.getBoundingClientRect();
-    list.insertBefore(drag.row, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
+    el.cats.insertBefore(drag.row, e.clientY > r.top + r.height / 2 ? over.nextSibling : over);
   });
   function endDrag(e) {
     if (!drag || (e && e.pointerId !== drag.pid)) return;
     drag.row.classList.remove('dragging');
     drag = null;
-    S.order = [].map.call(list.children, function (li) { return li.getAttribute('data-id'); });
-    saveSettings(); renderPanel();
+    S.order = [].map.call(el.cats.children, function (li) { return li.getAttribute('data-id'); });
+    changed();
   }
-  list.addEventListener('pointerup', endDrag);
-  list.addEventListener('pointercancel', endDrag);
+  el.cats.addEventListener('pointerup', endDrag);
+  el.cats.addEventListener('pointercancel', endDrag);
 
-  function openSheet() {
-    dirty = false;
-    langSel.value = S.lang; headsChk.checked = S.headings; azChk.checked = S.az;
-    renderPanel();
-    sheet.hidden = false;
-    catBtn.setAttribute('aria-expanded', 'true');
-    $('doneBtn').focus();
+  function errText(code) { return code === 'empty' ? t('errEmpty') : code === 'duplicate' ? t('errDuplicate') : ''; }
+
+  function addCat() {
+    var r = G.addCategory(S, el.newInput.value);
+    el.newErr.textContent = r.ok ? '' : errText(r.error);
+    if (!r.ok) { el.newInput.focus(); return; }
+    S = r.settings; el.newInput.value = '';
+    changed();
+    var row = el.cats.querySelector('li[data-id="' + r.id + '"]');
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
   }
-  function closeSheet() {
-    sheet.hidden = true;
-    catBtn.setAttribute('aria-expanded', 'false');
-    // If the list is currently sorted, apply the new order/options right away.
-    if (dirty && lastSorted !== null && ta.value === lastSorted && !locked) doSort();
-    dirty = false;
-    catBtn.focus();
+
+  function startEdit(id) {
+    var c = S.cats.filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    editingId = id;
+    el.editInput.value = c.name; el.editErr.textContent = '';
+    el.editCard.hidden = false;
+    el.editInput.focus(); el.editInput.select();
+    if (el.editCard.scrollIntoView) el.editCard.scrollIntoView({ block: 'nearest' });
+  }
+  function stopEdit() { editingId = null; el.editCard.hidden = true; el.editErr.textContent = ''; }
+  function saveEdit() {
+    if (!editingId) return;
+    var r = G.renameCategory(S, editingId, el.editInput.value);
+    if (!r.ok) { el.editErr.textContent = errText(r.error); return; }
+    S = r.settings; stopEdit(); changed();
+  }
+  function deleteEdit() {
+    if (!editingId) return;
+    S = G.deleteCategory(S, editingId).settings;
+    stopEdit(); changed();
   }
 
   // Two-step confirmation without alert()/confirm(), which are blocked in sandboxed frames.
@@ -968,30 +1308,65 @@
     btn._timer = setTimeout(function () { btn._armed = false; btn.classList.remove('warn'); btn.textContent = label(); }, 3000);
   }
 
-  // ---------- wiring ----------
-  demoBtn.addEventListener('click', startDemo);
-  sortBtn.addEventListener('click', doSort);
-  undoBtn.addEventListener('click', doUndo);
-  catBtn.addEventListener('click', openSheet);
-  $('doneBtn').addEventListener('click', closeSheet);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
+  // ---------- items sheet: choose a category for any item ----------
+  function renderItems() {
+    var body = el.itemRows.parentNode, keep = body.scrollTop;
+    var seen = {}, rows = [];
+    model.rows.forEach(function (r) { if (r.key && !seen[r.key]) { seen[r.key] = 1; rows.push(r); } });
+    if (el.onlyUnknown.checked) rows = rows.filter(function (r) { return !r.known; });
+    el.itemRows.textContent = '';
+    if (!rows.length) {
+      var e = document.createElement('li'); e.className = 'empty'; e.textContent = t('noRows'); el.itemRows.appendChild(e);
+      return;
+    }
+    var cats = G.categoryList(S, lang());
+    rows.forEach(function (r) {
+      var li = document.createElement('li'), name = document.createElement('span'), sel = document.createElement('select');
+      name.className = 'item' + (r.known ? '' : ' unk'); name.textContent = r.text; name.title = r.text;
+      var auto = G.classify(r.text, { lang: lang(), cats: S.cats });   // what the word list alone would decide
+      var first = document.createElement('option');
+      first.value = ''; first.textContent = auto.known ? t('autoCat', { cat: nameOf(auto.id) }) : t('autoUnknown');
+      sel.appendChild(first);
+      cats.forEach(function (c) { var o = document.createElement('option'); o.value = c.id; o.textContent = c.name; sel.appendChild(o); });
+      sel.value = S.custom[r.key] || '';
+      sel.setAttribute('aria-label', r.text);
+      sel.addEventListener('change', function () {
+        if (sel.value) S.custom[r.key] = sel.value; else delete S.custom[r.key];
+        changed();
+      });
+      li.appendChild(name); li.appendChild(sel); el.itemRows.appendChild(li);
+    });
+    body.scrollTop = keep;
+  }
 
-  ta.addEventListener('input', function () { hideUnknown(); updateButtons(); save(); });
-  ta.addEventListener('keydown', function (e) {
-    var mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key === 'Enter') { e.preventDefault(); doSort(); }
-    else if (mod && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && !undoBtn.disabled) { e.preventDefault(); doUndo(); }
-  });
+  // ---------- sheets and sizing ----------
+  function openSheet(name) {
+    sheet = name;
+    el.catSheet.hidden = name !== 'cats'; el.itemSheet.hidden = name !== 'items';
+    if (name === 'cats') {
+      stopEdit(); el.newErr.textContent = '';
+      el.langSel.value = S.lang; el.headsChk.checked = S.headings; el.azChk.checked = S.az;
+      renderCats(); el.catDone.focus();
+    } else { renderItems(); el.itemDone.focus(); }
+    fit();
+  }
+  function closeSheet() {
+    var was = sheet;
+    sheet = null; el.catSheet.hidden = true; el.itemSheet.hidden = true; stopEdit();
+    fit();
+    (was === 'cats' ? el.catBtn : el.itemsBtn).focus();
+  }
 
-  langSel.addEventListener('change', function () { S.lang = langSel.value; saveSettings(); applyLang(); });
-  headsChk.addEventListener('change', function () { S.headings = headsChk.checked; saveSettings(); });
-  azChk.addEventListener('change', function () { S.az = azChk.checked; saveSettings(); });
-  resetBtn.addEventListener('click', function () {
-    armed(resetBtn, function () { return t('resetOrder'); }, function () { S.order = G.DEFAULT_ORDER.slice(); saveSettings(); renderPanel(); });
-  });
-  forgetBtn.addEventListener('click', function () {
-    armed(forgetBtn, function () { return t('forget', { n: Object.keys(S.custom).length }); }, function () { S.custom = {}; saveSettings(); });
-  });
+  // In the toolbar area the plugin sets its own height; keep it as small as the content allows.
+  var lastH = 0;
+  function maxHeight() { return Math.max(380, Math.min(560, Math.round(((window.screen && screen.height) || 800) * 0.62))); }
+  function fit() {
+    if (!relay) return;
+    var h = sheet ? maxHeight() : Math.max(96, Math.min(el.inner.offsetHeight + 4, maxHeight()));
+    if (h === lastH) return;
+    lastH = h;
+    try { relay.setSize('100%', h); } catch (e) { /* not available */ }
+  }
 
   // Match the host theme's light/dark mode for native controls (select popups, scrollbars).
   function syncColorScheme() {
@@ -1000,28 +1375,61 @@
   }
   document.addEventListener('load', function (e) { if (e.target && e.target.tagName === 'LINK') syncColorScheme(); }, true);
 
+  // ---------- wiring ----------
+  el.sortBtn.addEventListener('click', makeCopy);
+  el.copyBtn.addEventListener('click', copyList);
+  el.copyTitleBtn.addEventListener('click', copyTitle);
+  el.downloadBtn.addEventListener('click', download);
+  el.catBtn.addEventListener('click', function () { openSheet('cats'); });
+  el.itemsBtn.addEventListener('click', function () { openSheet('items'); });
+  el.catDone.addEventListener('click', closeSheet);
+  el.itemDone.addEventListener('click', closeSheet);
+  el.demoBtn.addEventListener('click', startDemo);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheet) closeSheet(); });
+
+  el.newAdd.addEventListener('click', addCat);
+  el.newInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addCat(); } });
+  el.editSave.addEventListener('click', saveEdit);
+  el.editCancel.addEventListener('click', stopEdit);
+  el.editInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); saveEdit(); } });
+  el.editDelete.addEventListener('click', function () { armed(el.editDelete, function () { return t('del'); }, deleteEdit); });
+  el.onlyUnknown.addEventListener('change', renderItems);
+
+  el.langSel.addEventListener('change', function () { S.lang = el.langSel.value; applyLang(); changed(); });
+  el.headsChk.addEventListener('change', function () { S.headings = el.headsChk.checked; changed(); });
+  el.azChk.addEventListener('change', function () { S.az = el.azChk.checked; changed(); });
+  el.resetBtn.addEventListener('click', function () {
+    armed(el.resetBtn, function () { return t('resetOrder'); }, function () { S.order = G.sanitizeSettings({ cats: S.cats }).order; changed(); });
+  });
+  el.forgetBtn.addEventListener('click', function () {
+    armed(el.forgetBtn, function () { return t('forget', { n: Object.keys(S.custom).length }); }, function () { S.custom = {}; changed(); });
+  });
+
   function startDemo() {
-    demo = true; demoBtn.hidden = true;
+    demo = true;
+    el.demoBtn.hidden = true;
     loadSettings();
     var sample = lang() === 'sv'
-      ? 'Mjölk\nBananer\nToalettpapper\nKöttfärs\nPasta\nTomatsås\nÄgg\nTandkräm\nKaffe\nGurka\nGlass\nChips\nKattmat\nPresent till Anna\n'
-      : 'Milk\nBananas\nToilet paper\nGround beef\nPasta\nTomato sauce\nEggs\nToothpaste\nCoffee\nCucumber\nIce cream\nChips\nCat food\nPresent for Anna\n';
-    ta.disabled = false; ta.value = sample; lastSaved = sample; noteId = 'demo';
-    setStatus(t('demo')); updateButtons();
+      ? '- [ ] Pasta\n    - [ ] Penne\n    - [x] Tomatsås\n- [x] Mjölk\n- [ ] Bananer\n    - [ ] Äpplen\n- [ ] Toalettpapper\n- [ ] Tandkräm\n- [ ] Present till Anna\n'
+      : '- [ ] Pasta\n    - [ ] Penne\n    - [x] Tomato sauce\n- [x] Milk\n- [ ] Bananas\n    - [ ] Apples\n- [ ] Toilet paper\n- [ ] Toothpaste\n- [ ] Present for Anna\n';
+    onNote({ uuid: 'demo', content: { title: lang() === 'sv' ? 'Veckohandling' : 'Groceries', text: sample } });
+    setHint(t('demo'));
   }
 
   function init() {
     applyLang();
-    updateButtons();
+    renderHeader();
     if (/[?&]demo\b/.test(location.search)) { startDemo(); return; }
     relay = new window.ComponentRelay({
       targetWindow: window,
-      options: { coallesedSaving: true, coallesedSavingDelay: 300, debug: false },
-      onReady: function () { loadSettings(); syncColorScheme(); },
+      options: { coallesedSaving: false, debug: false },
+      onReady: function () { loadSettings(); syncColorScheme(); fit(); },
       onThemesChange: function () { setTimeout(syncColorScheme, 60); }
     });
-    relay.streamContextItem(applyNote);
-    setTimeout(function () { if (!note && !demo) { setStatus(t('waiting')); demoBtn.hidden = false; } }, 3500);
+    relay.streamContextItem(onNote);          // read-only: this plugin never calls any save/create API
+    window.addEventListener('resize', fit);
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(el.inner);
+    setTimeout(function () { if (!raw && !demo) { setHint(t('waiting')); el.demoBtn.hidden = false; } }, 3500);
   }
   init();
 })();
