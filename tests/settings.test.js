@@ -10,7 +10,7 @@ t('defaults: one unnamed default preset holding the default order', () => {
   const s = S0();
   assert.strictEqual(s.presets.length, 1); assert.strictEqual(s.preset, G.DEFAULT_PRESET); assert.strictEqual(s.presets[0].name, '');
   assert.deepStrictEqual(ids(s), G.DEFAULT_ORDER); assert.strictEqual(s.splitCommas, false);
-  assert.deepStrictEqual(s.height, { d: 0, m: 0 }); assert.deepStrictEqual(s.autoOpen, []);
+  assert.strictEqual(s.height, undefined); assert.deepStrictEqual(s.autoOpen, []);
 });
 t('garbage in, valid settings out', () => {
   [null, undefined, 'x', 5, [], { order: 'no', cats: 'no', custom: 7, presets: 'no', height: 'tall', autoOpen: 'all' }].forEach(raw => {
@@ -138,8 +138,7 @@ t('definitionsKey: only definitions count as unsaved changes, not which store or
   assert.notStrictEqual(G.definitionsKey(G.setAutoOpen(S, 'note-1', true)), k);
   const c = JSON.parse(JSON.stringify(S)); c.custom.milk = 'dairy'; assert.notStrictEqual(G.definitionsKey(c), k);
   const l = JSON.parse(JSON.stringify(S)); l.lang = 'sv'; assert.notStrictEqual(G.definitionsKey(l), k);
-  const h = JSON.parse(JSON.stringify(S)); h.height.d = 600; assert.notStrictEqual(G.definitionsKey(h), k, 'a remembered height is a change');
-  assert.strictEqual(G.sanitizeSettings({ height: { d: 600, m: 5 } }).height.m, 0, 'absurd heights are discarded');
+  assert.strictEqual(G.sanitizeSettings({ height: { d: 600, m: 0 } }).height, undefined, 'drag sizes remembered by earlier versions are dropped');
   const a = G.setAutoOpen(G.setAutoOpen(S0(), 'b', true), 'a', true), b = G.setAutoOpen(G.setAutoOpen(S0(), 'a', true), 'b', true);
   assert.strictEqual(G.definitionsKey(a), G.definitionsKey(b), 'auto-open order does not matter');
 });

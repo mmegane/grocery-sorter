@@ -19,12 +19,12 @@
 
   function $(id) { return document.getElementById(id); }
   var el = {};
-  ['app', 'strip', 'openBtn', 'panel', 'grab', 'inner', 'noteName', 'noteMeta', 'itemsBtn', 'catBtn', 'closeBtn', 'presetRow',
+  ['app', 'strip', 'openBtn', 'panel', 'fullBtn', 'inner', 'noteName', 'noteMeta', 'itemsBtn', 'catBtn', 'closeBtn', 'presetRow',
    'presetMain', 'autoRow', 'autoChk', 'sortBtn', 'result', 'titleInput', 'copyTitleBtn', 'copyBtn', 'downloadBtn', 'preview',
    'manual', 'manualText', 'hint', 'demoBtn', 'catSheet', 'catDone', 'presetSel', 'presetNew', 'presetRename', 'presetDelete',
    'presetCard', 'presetCardTitle', 'presetInput', 'presetErr', 'presetOk', 'presetCancel', 'cats', 'editCard', 'editInput',
    'editErr', 'editSave', 'editCancel', 'editDelete', 'newInput', 'newAdd', 'newErr', 'langSel', 'headsChk', 'azChk', 'splitChk',
-   'othersSel', 'sizeRemember', 'sizeReset', 'resetBtn', 'forgetBtn', 'itemSheet', 'itemDone', 'onlyUnknown', 'itemRows', 'saveBar',
+   'othersSel', 'resetBtn', 'forgetBtn', 'itemSheet', 'itemDone', 'onlyUnknown', 'itemRows', 'saveBar',
    'saveText', 'saveBtn', 'discardBtn'].forEach(function (id) { el[id] = $(id); });
 
   var relay = null, demo = false, streaming = false, sheet = null, waitTimer = 0, openedBy = null;
@@ -87,6 +87,7 @@
     each('[data-ia]', function (n) { n.setAttribute('aria-label', GS.i18n.t(lang, n.getAttribute('data-ia'))); });
     each('[data-it]', function (n) { n.title = GS.i18n.t(lang, n.getAttribute('data-it')); });
     el.demoBtn.textContent = GS.i18n.t(lang, 'demoBtn');
+    layout.setFull(layout.isFull());   // its label depends on its state
   }
 
   // ---------- saving ----------
@@ -116,7 +117,6 @@
     ctx.savedKey = GS.definitionsKey(ctx.S); ctx.savedJson = JSON.stringify(ctx.S);
     // Hidden until the note turns out to be one of the chosen ones, so other notes never flash the bar.
     if (GS.hidesOtherNotes(ctx.S)) layout.setHidden(true);
-    layout.setUserHeight(ctx.S.height[layout.formKey()] || 0);
     applyLang();
     ctx.recompute();
     if (ctx.S.autoOpen.length) startStreaming();      // to learn which note this is
@@ -204,8 +204,12 @@
   el.saveBtn.addEventListener('click', save);
   el.discardBtn.addEventListener('click', discard);
   el.demoBtn.addEventListener('click', startDemo);
-  // Escape closes an open sheet, unless a control already used the key (Escape on the resize handle resets the size).
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheet && !e.defaultPrevented) closeSheet(false); });
+  // Escape closes an open sheet, or else puts a full-size panel back to its smaller size.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (sheet) closeSheet(false);
+    else if (layout.isFull()) { layout.setFull(false); el.fullBtn.focus(); }
+  });
 
   function init() {
     applyLang();

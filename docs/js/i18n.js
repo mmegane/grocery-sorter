@@ -33,9 +33,7 @@
       optLang: 'Language', langAuto: 'Automatic', optHeads: 'Show category headings', optAz: 'Sort A–Z within each category',
       optSplit: 'Split items at commas and semicolons',
       resetOrder: 'Reset order', forget: 'Forget item choices ({n})', confirm: 'Tap again to confirm',
-      panelSize: 'Panel size',
-      sizeHelp: 'Drag the bar at the top of the panel to resize it. Remember the size to keep it on this kind of device.',
-      rememberSize: 'Remember this size', resetSize: 'Reset size',
+      fullOn: 'Use the whole note area', fullOff: 'Back to the smaller panel',
       othersTitle: 'Other notes', othersHide: 'Hide Grocery Sorter', othersShow: 'Show a small Open bar',
       othersHelp: 'Notes that aren’t set to open automatically. Until one is, every note shows the Open bar.',
       autoHint: 'Once you save, only notes set to open automatically show Grocery Sorter. To change that: Categories → Other notes.',
@@ -45,7 +43,6 @@
       skipItem: 'Skip (leave out)', noRows: 'Nothing to show.',
       saveText: 'Unsaved changes. Save before you switch notes. Saving makes Standard Notes reload its toolbar, so this panel closes until you switch notes.',
       saveBtn: 'Save', discard: 'Discard', saved: 'Saved.',
-      resizeLabel: 'Resize the panel (drag, or use the arrow keys)',
       nItem: 'item', nItems: 'items', nCat: 'category', nCats: 'categories'
     },
     sv: {
@@ -76,9 +73,7 @@
       optLang: 'Språk', langAuto: 'Automatiskt', optHeads: 'Visa kategorirubriker', optAz: 'Sortera A–Ö inom varje kategori',
       optSplit: 'Dela varor vid kommatecken och semikolon',
       resetOrder: 'Återställ ordning', forget: 'Glöm varuval ({n})', confirm: 'Tryck igen för att bekräfta',
-      panelSize: 'Panelstorlek',
-      sizeHelp: 'Dra i listen högst upp på panelen för att ändra storleken. Kom ihåg storleken för att behålla den på den här typen av enhet.',
-      rememberSize: 'Kom ihåg den här storleken', resetSize: 'Återställ storlek',
+      fullOn: 'Använd hela anteckningsytan', fullOff: 'Tillbaka till den mindre panelen',
       othersTitle: 'Andra anteckningar', othersHide: 'Dölj Grocery Sorter', othersShow: 'Visa en liten Öppna-rad',
       othersHelp: 'Anteckningar som inte öppnas automatiskt. Tills någon gör det visar alla anteckningar Öppna-raden.',
       autoHint: 'När du har sparat syns Grocery Sorter bara i anteckningar som öppnas automatiskt. Ändra det under Kategorier → Andra anteckningar.',
@@ -88,7 +83,6 @@
       skipItem: 'Hoppa över (ta inte med)', noRows: 'Inget att visa.',
       saveText: 'Osparade ändringar. Spara innan du byter anteckning. När du sparar laddar Standard Notes om verktygsfältet, så panelen stängs tills du byter anteckning.',
       saveBtn: 'Spara', discard: 'Ångra ändringar', saved: 'Sparat.',
-      resizeLabel: 'Ändra panelens storlek (dra, eller använd piltangenterna)',
       nItem: 'vara', nItems: 'varor', nCat: 'kategori', nCats: 'kategorier'
     }
   };

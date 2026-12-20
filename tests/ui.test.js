@@ -31,7 +31,7 @@ const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(l
   await test('Open reads the note (read-only) and shows it; Close collapses to the strip again', async () => {
     const p = await opened({ note: noteWith('- [ ] Milk\n- [x] Eggs\nBananas\n', 'Groceries') });
     assert.strictEqual(p.host.streams(), 1);
-    assert.strictEqual(p.$('panel').hidden, false); assert.strictEqual(p.$('grab').hidden, false);
+    assert.strictEqual(p.$('panel').hidden, false); assert.strictEqual(p.$('fullBtn').hidden, false);
     assert.strictEqual(p.text('noteName'), 'Groceries'); assert.strictEqual(p.text('noteMeta'), 'Text note · 3 items');
     assert.strictEqual(p.$('sortBtn').disabled, false);
     assert.ok(p.host.lastSize() > 30, 'panel height ' + p.host.lastSize());
@@ -254,147 +254,51 @@ const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(l
     p.close();
   });
 
-  // ---------------------------------------------------------------- resizing
-  // jsdom has no layout: the frame never really changes size, so the pointer's distance from the
-  // frame's bottom edge changes exactly like clientY. (The browser tests drag in a real, separate-
-  // process frame.) Everything here is 140px tall when sized automatically, as nothing has a height.
-  async function drag(p, dy) {
-    const at = k => ({ clientY: 300 + k });
-    p.pointer('grab', 'pointerdown', at(0));
-    for (let i = 1; i <= 4; i++) p.pointer('grab', 'pointermove', at(Math.round(dy * i / 4)));
-    await sleep(40);
-    p.pointer('grab', 'pointerup', at(dy));
-  }
-
-  await test('drag handle: pressing grows the frame upward at once; the panel stays at the bottom and its edge follows the pointer', async () => {
+  // ---------------------------------------------------------------- size
+  // jsdom has no layout, so everything is 140px tall at the smaller size, and full size is the
+  // 1200px asked for (in Standard Notes that gets cut to the room there is; the browser tests check it).
+  await test('full size: ⤢ uses the whole note area, ⤡ or Escape goes back; nothing is written', async () => {
     const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    p.pointer('grab', 'pointerdown', { clientY: 300 });
-    assert.strictEqual(p.host.lastSize(), start + 150, 'room above the panel for the pointer to move into');
-    assert.ok(p.$('app').classList.contains('resizing'));
-    assert.strictEqual(p.$('panel').style.height, start + 'px', 'the panel is still drawn at its own size');
-    p.pointer('grab', 'pointermove', { clientY: 260 });
-    assert.strictEqual(p.$('panel').style.height, (start + 40) + 'px', 'its top edge follows the pointer');
-    assert.strictEqual(p.host.lastSize(), start + 40 + 300, 'and the frame keeps plenty of room above it');
-    p.pointer('grab', 'pointermove', { clientY: 200 });
-    assert.strictEqual(p.host.lastSize(), start + 40 + 300, 'no need to grow yet');
-    p.pointer('grab', 'pointermove', { clientY: 100 });
-    assert.strictEqual(p.host.lastSize(), start + 200 + 300, 'near the top of the frame, it grows again');
-    p.pointer('grab', 'pointerup', { clientY: 250 });
-    assert.strictEqual(p.host.lastSize(), start + 50, 'the size is set where the button came up');
-    await sleep(650);
-    assert.ok(!p.$('app').classList.contains('resizing'), 'then the normal layout returns');
-    assert.strictEqual(p.$('panel').style.height, '');
+    const small = p.host.lastSize(), btn = p.$('fullBtn');
+    assert.strictEqual(small, 140);
+    assert.strictEqual(btn.getAttribute('aria-pressed'), 'false'); assert.strictEqual(btn.getAttribute('aria-label'), 'Use the whole note area');
+    p.click('fullBtn');
+    assert.strictEqual(p.host.lastSize(), 1200);
+    assert.ok(p.$('app').classList.contains('full'));
+    assert.strictEqual(btn.getAttribute('aria-pressed'), 'true'); assert.strictEqual(btn.getAttribute('aria-label'), 'Back to the smaller panel');
+    p.click('fullBtn');
+    assert.strictEqual(p.host.lastSize(), small); assert.ok(!p.$('app').classList.contains('full'));
+    p.click('fullBtn'); p.key(p.d.body, 'Escape');
+    assert.strictEqual(p.host.lastSize(), small, 'Escape goes back');
+    assert.strictEqual(p.d.activeElement, btn);
+    assert.strictEqual(p.$('grab'), null, 'no drag handle any more');
+    assert.strictEqual(p.host.dataWrites(), 0, 'sizes are never written to the settings');
     p.close();
   });
 
-  await test('drag handle: a click without moving keeps the size; other buttons do nothing', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    p.pointer('grab', 'pointerdown', { clientY: 300 });
-    p.pointer('grab', 'pointerup', { clientY: 300 });
-    assert.strictEqual(p.host.lastSize(), start);
-    const sent = p.host.sizes.length;
-    p.pointer('grab', 'pointerdown', { clientY: 300, button: 2, buttons: 2 });
-    p.pointer('grab', 'pointermove', { clientY: 100, buttons: 2 });
-    assert.strictEqual(p.host.sizes.length, sent, 'the right button does not start a drag');
-    p.close();
-  });
-
-  await test('drag handle: a button released outside the frame ends the drag at the last place the pointer was seen', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    p.pointer('grab', 'pointerdown', { clientY: 300 });
-    p.pointer('grab', 'pointermove', { clientY: 180 });
-    // the button comes up above the frame, where nothing tells the plugin; the next move over it has no button held
-    p.pointer('grab', 'pointermove', { clientY: 600, buttons: 0 });
-    assert.strictEqual(p.host.lastSize(), start + 120);
-    p.pointer('grab', 'pointermove', { clientY: 50, buttons: 0 });
-    assert.strictEqual(p.host.lastSize(), start + 120, 'later moves resize nothing');
-    p.close();
-  });
-
-  await test('drag handle: Escape during a drag puts the size back and leaves an open sheet open', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    p.click('catBtn');
-    const before = p.host.lastSize();
-    p.pointer('grab', 'pointerdown', { clientY: 300 });
-    p.pointer('grab', 'pointermove', { clientY: 100 });
-    p.key(p.d.body, 'Escape');
-    assert.strictEqual(p.host.lastSize(), before);
-    assert.strictEqual(p.$('catSheet').hidden, false, 'the sheet stays open');
-    p.pointer('grab', 'pointermove', { clientY: 50 });
-    p.pointer('grab', 'pointerup', { clientY: 50 });
-    assert.strictEqual(p.host.lastSize(), before, 'the drag is over');
-    p.close();
-  });
-
-  await test('drag handle: touch follows the finger that pressed it', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize(), finger = { pointerType: 'touch', pointerId: 7 };
-    p.pointer('grab', 'pointerdown', Object.assign({ clientY: 300 }, finger));
-    p.pointer('grab', 'pointermove', Object.assign({ clientY: 200 }, finger));
-    p.pointer('grab', 'pointermove', { clientY: 20, pointerType: 'touch', pointerId: 8 });   // another finger
-    p.pointer('grab', 'pointerup', Object.assign({ clientY: 210 }, finger));
-    assert.strictEqual(p.host.lastSize(), start + 90);
-    p.close();
-  });
-
-  await test('drag handle: dragging up grows the panel through set-size; down shrinks; limits', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    await drag(p, -200);
-    assert.strictEqual(p.host.lastSize(), start + 200, 'grew by the dragged distance');
-    await drag(p, 50);
-    assert.strictEqual(p.host.lastSize(), start + 150, 'shrank by the dragged distance');
-    await drag(p, 4000);
-    assert.strictEqual(p.host.lastSize(), 140, 'never smaller than 140px');
-    await drag(p, -9000);
-    assert.strictEqual(p.host.lastSize(), 680, 'capped at 85% of the screen height');
-    assert.strictEqual(p.host.dataWrites(), 0, 'resizing never writes settings');
-    p.close();
-  });
-
-  await test('drag handle keys: arrows resize; Home, Escape and double-click return to the automatic size', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    p.key('grab', 'ArrowUp'); assert.strictEqual(p.host.lastSize(), start + 24);
-    p.key('grab', 'ArrowUp', { shiftKey: true }); assert.strictEqual(p.host.lastSize(), start + 104);
-    p.key('grab', 'ArrowDown'); assert.strictEqual(p.host.lastSize(), start + 80);
-    p.key('grab', 'Escape'); assert.strictEqual(p.host.lastSize(), start, 'Escape resets');
-    p.key('grab', 'ArrowUp'); p.key('grab', 'Home'); assert.strictEqual(p.host.lastSize(), start, 'Home resets');
-    p.key('grab', 'ArrowUp'); p.$('grab').dispatchEvent(new p.w.MouseEvent('dblclick', { bubbles: true }));
-    assert.strictEqual(p.host.lastSize(), start, 'double-click resets');
-    p.close();
-  });
-
-  await test('Escape on the handle only resets the size; elsewhere it closes the open sheet', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    await drag(p, -420);                         // taller than a sheet's own height
-    const tall = p.host.lastSize();
-    p.click('catBtn');
-    assert.strictEqual(p.host.lastSize(), tall, 'a sheet keeps the taller size');
-    p.key('grab', 'Escape');
-    assert.strictEqual(p.$('catSheet').hidden, false, 'the sheet stays open');
-    assert.ok(p.host.lastSize() < tall, 'the size was reset');
+  await test('full size: Categories and Items use the whole note area; Escape closes the screen first', async () => {
+    const p = await opened({ note: noteWith('Milk\nxyzzy\n') });
+    const small = p.host.lastSize();
+    p.click('catBtn'); assert.strictEqual(p.host.lastSize(), 1200);
     p.key('catDone', 'Escape');
-    assert.strictEqual(p.$('catSheet').hidden, true, 'Escape anywhere else closes the sheet');
+    assert.strictEqual(p.$('catSheet').hidden, true); assert.strictEqual(p.host.lastSize(), small);
+    p.click('itemsBtn'); assert.strictEqual(p.host.lastSize(), 1200);
+    p.click('itemDone'); assert.strictEqual(p.host.lastSize(), small);
+    p.click('fullBtn'); p.click('catBtn'); p.click('catDone');
+    assert.strictEqual(p.host.lastSize(), 1200, 'still full: the button is on');
     p.close();
   });
 
-  await test('remember size: kept per device type after Save and used next time the panel opens', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    await drag(p, -220);
-    const h = p.host.lastSize();
-    p.click('catBtn'); p.click('sizeRemember'); p.click('catDone'); p.click('saveBtn');
-    const stored = plain(p.host.componentData);
-    assert.strictEqual(stored.settings.height.d, h);
+  await test('full size: closing the panel ends it; Swedish labels', async () => {
+    const p = await opened({ navLang: 'sv-SE', note: noteWith('Mjölk\n') });
+    const small = p.host.lastSize();
+    assert.strictEqual(p.$('fullBtn').getAttribute('aria-label'), 'Använd hela anteckningsytan');
+    p.click('fullBtn');
+    assert.strictEqual(p.$('fullBtn').title, 'Tillbaka till den mindre panelen');
+    p.click('closeBtn'); assert.strictEqual(p.host.lastSize(), 30);
+    p.click('openBtn'); await sleep(10);
+    assert.strictEqual(p.host.lastSize(), small); assert.strictEqual(p.$('fullBtn').getAttribute('aria-pressed'), 'false');
     p.close();
-    const q = await opened({ componentData: stored, note: noteWith('Milk\n') });
-    assert.strictEqual(q.host.lastSize(), h);
-    q.click('catBtn'); q.click('sizeReset'); q.click('catDone');
-    assert.notStrictEqual(q.host.lastSize(), h);
-    q.close();
   });
 
   // ---------------------------------------------------------------- the copy
@@ -439,7 +343,7 @@ const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(l
 
   // ---------------------------------------------------------------- robustness
   await test('settings from the previous version load as they are, without asking to save', async () => {
-    const old = { settings: { v: 2, lang: 'sv', order: ['dairy', 'produce'], headings: true, az: false, custom: { xyzzy: 'pets' }, cats: [{ id: 'u_costco01', name: 'Costco' }] } };
+    const old = { settings: { v: 2, lang: 'sv', order: ['dairy', 'produce'], headings: true, az: false, custom: { xyzzy: 'pets' }, cats: [{ id: 'u_costco01', name: 'Costco' }], height: { d: 500, m: 0 } } };
     const p = await opened({ componentData: old, note: noteWith('Mjölk\nBananer\nxyzzy\n') });
     assert.strictEqual(p.$('saveBar').hidden, true);
     p.click('sortBtn');

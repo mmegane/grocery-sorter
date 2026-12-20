@@ -89,29 +89,15 @@ async function openPanel(t) {
   await sleep(150);
 }
 
-// The handle's centre in page coordinates. The frame's bottom is the window's bottom, and the frame
-// moves while the handle is dragged, so this is measured inside the plugin, from that bottom edge.
-const grabAt = async t => t.viewport.height - await t.frame.$eval('#grab', g => { const r = g.getBoundingClientRect(); return innerHeight - (r.top + r.height / 2); });
-const ease = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
-
-// Drags the handle dy px (negative is up) over `ms` the way a hand does: a short pause after pressing,
-// about 60 moves a second, speeding up and slowing down. `during(y)` runs halfway, with the pointer at y.
-// Returns how far the handle's centre ended up from where the pointer let go.
-async function dragHandle(t, dy, { ms = 500, pause = 60, hold = 40, comeBack, during } = {}) {
-  const x = t.viewport.width / 2, y0 = await grabAt(t), steps = Math.max(1, Math.round(ms / 16));
-  await t.page.mouse.move(x, y0); await t.page.mouse.down(); await sleep(pause);
-  for (let i = 1; i <= steps; i++) {
-    const y = y0 + dy * ease(i / steps);
-    await t.page.mouse.move(x, y); await sleep(16);
-    if (during && i === Math.round(steps / 2)) await during(y);
-  }
-  await sleep(hold);
-  await t.page.mouse.up(); await sleep(40);
-  if (comeBack != null) { await t.page.mouse.move(x, comeBack); await sleep(20); await t.page.mouse.move(x, comeBack + 4); }
-  await sleep(700);
-  return { off: Math.round(await grabAt(t) - (y0 + dy)), resizing: await t.frame.$eval('#app', e => e.classList.contains('resizing')) };
-}
 const near = (got, want, tol, what) => assert.ok(Math.abs(got - want) <= tol, `${what}: expected ~${want}, got ${got}`);
+// The room Standard Notes gives the toolbar when the note's text is squeezed to nothing.
+const roomOf = t => t.page.evaluate(() => innerHeight - document.getElementById('title').offsetHeight - document.getElementById('component-stack-menu-bar').offsetHeight);
+const editorH = t => t.page.$eval('#editor-content', e => Math.round(e.getBoundingClientRect().height));
+const wrapBottom = t => t.page.$eval('#wrap', e => Math.round(e.getBoundingClientRect().bottom));
+// Full size asks for more than the window has; Standard Notes cuts it off and the plugin then fits it.
+// Also: right after a frame changes size, Chrome briefly routes clicks by its old position, so the
+// tests let a resize settle before clicking (too quick for a person to notice, not for a test).
+const settle = () => sleep(700);
 
 await test('the plugin runs in a process of its own, as in Standard Notes', async () => {
   const t = await open();
@@ -133,71 +119,58 @@ await test('collapsed by default: a 30px strip under the editor, nothing read', 
   await t.page.close();
 });
 
-await test('mouse: drag the handle up, then down; its edge stays under the pointer the whole way', async () => {
+await test('full size (⤢): the panel fills the note area exactly, nothing cut off; ⤡ and Escape go back', async () => {
   const t = await open();
   await openPanel(t);
-  const start = await t.wrapH();
-  let gap = null;
-  const up = await dragHandle(t, -200, { ms: 800, during: async y => {
-    await sleep(40); gap = Math.round(await grabAt(t) - y);
-    await t.page.screenshot({ path: path.join(OUT, '2-dragging.png') });
-  } });
-  assert.ok(Math.abs(gap) <= 4, 'halfway, the handle was ' + gap + 'px from the pointer');
-  assert.ok(Math.abs(up.off) <= 3 && !up.resizing, JSON.stringify(up));
-  near(await t.wrapH(), start + 200, 3, 'height after dragging up');
-  const down = await dragHandle(t, 100, { ms: 500 });
-  assert.ok(Math.abs(down.off) <= 3 && !down.resizing, JSON.stringify(down));
-  near(await t.wrapH(), start + 100, 3, 'height after dragging down');
-  await t.page.screenshot({ path: path.join(OUT, '3-resized.png') });
+  const small = await t.wrapH(), room = await roomOf(t);
+  assert.ok(small < room * 0.7, `the smaller panel (${small}px) leaves the note most of its ${room}px`);
+  assert.ok(await editorH(t) > 200);
+  await t.frame.click('#fullBtn'); await settle();
+  near(await t.wrapH(), room, 2, 'full height');
+  assert.ok(await editorH(t) <= 2, 'the note\'s text is out of view');
+  assert.ok(await wrapBottom(t) <= t.viewport.height, 'nothing hangs below the window');
+  near(await t.frame.evaluate(() => innerHeight), (await t.wrapH()) - 1, 1, 'the plugin sees its whole frame');
+  await t.page.screenshot({ path: path.join(OUT, '2-full-size.png') });
+  await t.frame.click('#fullBtn'); await sleep(300);
+  near(await t.wrapH(), small, 1, 'back to the smaller panel');
+  await t.frame.click('#fullBtn'); await settle();
+  await t.page.keyboard.press('Escape'); await sleep(300);
+  near(await t.wrapH(), small, 1, 'Escape goes back');
   assert.deepStrictEqual(await t.page.evaluate(() => window.__writes), []);
   await t.page.close();
 });
 
-await test('mouse: a quick drag (0.2s), and a button released above the frame', async () => {
-  const t = await open();
+await test('full size follows the window: smaller, wider, and a short window', async () => {
+  const t = await open({ viewport: { width: 900, height: 900 } });
   await openPanel(t);
-  const start = await t.wrapH();
-  const quick = await dragHandle(t, -300, { ms: 200, pause: 40 });
-  assert.ok(Math.abs(quick.off) <= 3 && !quick.resizing, JSON.stringify(quick));
-  near(await t.wrapH(), start + 300, 3, 'height after a quick drag');
-  // Up 100, then one jump far above the frame and let go there: the plugin hears nothing of that
-  // until the pointer comes back over it, so the panel keeps the last height it saw.
-  const x = 450, y0 = await grabAt(t), mid = await t.wrapH();
-  await t.page.mouse.move(x, y0); await t.page.mouse.down(); await sleep(60);
-  for (let i = 1; i <= 10; i++) { await t.page.mouse.move(x, y0 - i * 10); await sleep(16); }
-  await sleep(40);
-  await t.page.mouse.move(x, 4); await t.page.mouse.up(); await sleep(300);
-  await t.page.mouse.move(x, t.viewport.height - 20); await sleep(20); await t.page.mouse.move(x, t.viewport.height - 16);
-  await sleep(700);
-  near(await t.wrapH(), mid + 100, 3, 'height after letting go outside');
-  assert.ok(!(await t.frame.$eval('#app', e => e.classList.contains('resizing'))));
+  await t.frame.click('#fullBtn'); await settle();
+  await t.page.setViewport({ width: 900, height: 700 }); await settle();
+  near(await t.wrapH(), await roomOf(t), 2, 'after the window got shorter');
+  assert.ok(await wrapBottom(t) <= 700);
+  await t.page.setViewport({ width: 1100, height: 1000 }); await settle();
+  near(await t.wrapH(), await roomOf(t), 2, 'after the window got wider and taller');
   await t.page.close();
+  const s2 = await open({ bar: 300, viewport: { width: 900, height: 800 } });
+  await openPanel(s2);
+  await s2.frame.click('#catBtn'); await settle();
+  near(await s2.wrapH(), await roomOf(s2), 2, 'Categories in a short window');
+  assert.ok(await wrapBottom(s2) <= 800);
+  await s2.page.screenshot({ path: path.join(OUT, '3-categories-short-window.png') });
+  await s2.frame.click('#catDone'); await sleep(300);
+  assert.ok(await s2.wrapH() < await roomOf(s2), 'Done: back to the smaller panel');
+  await s2.page.close();
 });
 
-await test('the window is the limit: dragged past the top, the panel stops at the room there is', async () => {
-  const t = await open({ bar: 300, viewport: { width: 900, height: 800 } });
-  await openPanel(t);
-  const room = await t.page.evaluate(() => innerHeight - document.getElementById('title').offsetHeight - document.getElementById('component-stack-menu-bar').offsetHeight);
-  const r = await dragHandle(t, -560, { ms: 900, comeBack: 790 });
-  const h = await t.wrapH();
-  assert.ok(h <= room + 2 && h >= room - 8, `room ${room}px, panel ${h}px`);
-  assert.ok(!r.resizing);
-  const bottom = await t.page.$eval('#wrap', e => Math.round(e.getBoundingClientRect().bottom));
-  assert.ok(bottom <= 800, 'nothing hangs below the window: bottom at ' + bottom);
-  await t.page.screenshot({ path: path.join(OUT, '4-top-limit.png') });
-  await t.page.close();
-});
-
-await test('touch: drag the handle on a phone-sized screen', async () => {
+await test('touch: full size on a phone-sized screen', async () => {
   const t = await open({ viewport: { width: 390, height: 800, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, dark: true });
   await t.frame.tap('#openBtn'); await t.frame.waitForSelector('#sortBtn:not([disabled])'); await sleep(150);
-  const start = await t.wrapH(), x = 195, y0 = await grabAt(t);
-  const touch = await t.page.touchscreen.touchStart(x, y0);
-  for (let i = 1; i <= 15; i++) { await touch.move(x, y0 - i * 10); await sleep(16); }
-  await touch.end(); await sleep(700);
-  near(await t.wrapH(), start + 150, 4, 'height after the touch drag');
-  near(await grabAt(t), y0 - 150, 4, 'handle position');
-  await t.page.screenshot({ path: path.join(OUT, '5-phone-dark.png') });
+  const small = await t.wrapH();
+  await t.frame.tap('#sortBtn'); await sleep(150);
+  await t.frame.tap('#fullBtn'); await settle();
+  near(await t.wrapH(), await roomOf(t), 2, 'full height on the phone');
+  await t.page.screenshot({ path: path.join(OUT, '4-phone-full-dark.png') });
+  await t.frame.tap('#fullBtn'); await sleep(300);
+  assert.ok(await t.wrapH() < await roomOf(t) && await t.wrapH() >= small);
   await t.page.close();
 });
 
@@ -236,13 +209,13 @@ await test('download from the sandboxed iframe: "Sorted <name> <time>.md"', asyn
 await test('Items: choosing categories in a real browser keeps focus and shows the save bar', async () => {
   const t = await open();
   await openPanel(t);
-  await t.frame.click('#itemsBtn'); await sleep(100);
+  await t.frame.click('#itemsBtn'); await settle();
   await t.frame.select('#itemRows select[data-key="xyzzy"]', 'pets'); await sleep(50);
   assert.strictEqual(await t.frame.evaluate(() => document.activeElement.getAttribute('data-key')), 'xyzzy');
   await t.frame.select('#itemRows select[data-key="toilet paper"]', 'skip'); await sleep(50);
   assert.strictEqual(await t.frame.$eval('#saveBar', e => e.hidden), false);
   assert.ok(!(await t.page.evaluate(() => window.__sent)).includes('set-component-data'), 'nothing written yet');
-  await t.page.screenshot({ path: path.join(OUT, '6-items-unsaved.png') });
+  await t.page.screenshot({ path: path.join(OUT, '5-items-unsaved.png') });
   await t.frame.click('#saveBtn'); await sleep(50);
   const data = await t.page.evaluate(() => window.__data);
   assert.deepStrictEqual(data.settings.custom, { xyzzy: 'pets', 'toilet paper': 'skip' });
@@ -252,7 +225,7 @@ await test('Items: choosing categories in a real browser keeps focus and shows t
 await test('Categories: store orders and drag-to-reorder (mouse), with auto-scroll on touch', async () => {
   const t = await open({ viewport: { width: 900, height: 1000 } });
   await openPanel(t);
-  await t.frame.click('#catBtn'); await sleep(100);
+  await t.frame.click('#catBtn'); await settle();
   await t.frame.click('#presetNew'); await t.frame.type('#presetInput', 'Willys'); await t.frame.click('#presetOk'); await sleep(50);
   await t.frame.$eval('#cats > li[data-id="produce"]', e => e.scrollIntoView({ block: 'start' })); await sleep(50);
   const rows = () => t.frame.$$eval('#cats > li', els => els.map(e => e.dataset.id));
@@ -261,12 +234,12 @@ await test('Categories: store orders and drag-to-reorder (mouse), with auto-scro
   await t.page.mouse.move(from.x, from.y - 15, { steps: 4 }); await t.page.mouse.move(to.x, to.b.y + 6, { steps: 25 });
   await t.page.mouse.up(); await sleep(80);
   assert.strictEqual((await rows())[0], 'fish', (await rows()).join());
-  await t.page.screenshot({ path: path.join(OUT, '7-categories.png') });
+  await t.page.screenshot({ path: path.join(OUT, '6-categories.png') });
   await t.page.close();
 
   const m = await open({ viewport: { width: 390, height: 800, deviceScaleFactor: 2, isMobile: true, hasTouch: true } });
-  await m.frame.tap('#openBtn'); await m.frame.waitForSelector('#sortBtn:not([disabled])');
-  await m.frame.tap('#catBtn'); await sleep(100);
+  await m.frame.tap('#openBtn'); await m.frame.waitForSelector('#sortBtn:not([disabled])'); await sleep(150);
+  await m.frame.tap('#catBtn'); await settle();
   await m.frame.$eval('#cats > li[data-id="produce"]', e => e.scrollIntoView({ block: 'center' })); await sleep(50);
   const g = await m.box('#cats > li[data-id="produce"] .grip');
   const bottom = (await m.page.$eval('#wrap', e => e.getBoundingClientRect().bottom)) - 6;
@@ -284,13 +257,13 @@ await test('Categories: store orders and drag-to-reorder (mouse), with auto-scro
 await test('auto-open on a chosen note, Swedish, dark theme from the host', async () => {
   const data = { settings: { lang: 'sv', autoOpen: ['n1'] } };
   const t = await open({ data, dark: true, lang: 'sv-SE' });
-  await t.frame.waitForSelector('#sortBtn:not([disabled])', { timeout: 5000 });
+  await t.frame.waitForSelector('#sortBtn:not([disabled])', { timeout: 5000 }); await sleep(150);
   assert.strictEqual(await t.frame.$eval('#panel', e => e.hidden), false, 'opened by itself');
   assert.strictEqual(await t.frame.$eval('#autoChk', e => e.checked), true);
   const look = await t.frame.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, scheme: document.documentElement.style.colorScheme }));
   assert.strictEqual(look.bg, 'rgb(16, 24, 32)'); assert.strictEqual(look.scheme, 'dark');
   await t.frame.click('#sortBtn'); await sleep(100);
-  await t.page.screenshot({ path: path.join(OUT, '8-auto-open-sv-dark.png') });
+  await t.page.screenshot({ path: path.join(OUT, '7-auto-open-sv-dark.png') });
   await t.page.close();
 });
 
@@ -310,7 +283,7 @@ await test('notes not chosen: the plugin hides itself; with the companion theme,
   assert.strictEqual(await menuBar(themed), 0, 'the bar is gone');
   const bottom = await themed.page.$eval('#editor-content', e => Math.round(e.getBoundingClientRect().bottom));
   assert.ok(bottom >= 899, 'the editor reaches the bottom of the window: ' + bottom);
-  await themed.page.screenshot({ path: path.join(OUT, '9-other-note-hidden.png') });
+  await themed.page.screenshot({ path: path.join(OUT, '8-other-note-hidden.png') });
   await themed.page.close();
 
   const chosen = await open({ data: { settings: { autoOpen: ['n1'] } }, hidebar: true });

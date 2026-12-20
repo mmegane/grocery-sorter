@@ -20,7 +20,7 @@ In the panel:
   - **Copy title** copies the same title for a note you create yourself. In Swedish the prefix is "Sorterad".
 - **Store order**: pick which store's category order to use (shown once you have two or more).
 - **Open automatically on this note**: chooses this note (see above). Untick it to stop using the plugin here.
-- **Resize the panel with the grip at its top**: the strip with a short line, just below Standard Notes' own "Grocery Sorter" bar (that bar belongs to Standard Notes and doesn't resize anything). Press it and drag up or down. While you drag, Standard Notes' bar moves up out of the way, and it comes back down when you let go. Escape during a drag cancels it. With the grip focused, arrow keys resize too, and Home, Escape or a double-click returns to the automatic size.
+- **Size**: the panel sits under the note and stays small enough to leave the note most of the room. **⤢** (next to Categories) switches it to the **whole note area**: the note's text goes out of view, like switching to another tab, and **⤡** or Escape switches back. **Categories** and **Items** always use the whole area and give it back when you press Done. Closing the panel also returns it to the smaller size.
 
 ### What counts as an item
 
@@ -37,7 +37,7 @@ Open **Categories** to:
 - manage **store orders**: New (starts as a copy of the order in use), Rename, Delete,
 - drag the handle (or use the arrows) to set the order of the store order in use,
 - **add your own category**. It's shared by every store order and appears in bold. Use the pencil to rename or delete it,
-- choose language (Automatic / English / Svenska), headings, A–Z within a category, comma splitting, what **other notes** show (nothing, or a small Open bar) and the panel size to remember.
+- choose language (Automatic / English / Svenska), headings, A–Z within a category, comma splitting, and what **other notes** show (nothing, or a small Open bar).
 
 Open **Items** to put any item in any category, your own included, or to **Skip** it (leave it out of the copy). "Automatic" goes back to the built-in word list. Choices apply to every note.
 
@@ -53,6 +53,7 @@ Why a Save button: in Standard Notes' current code, every time a plugin saves it
 - Standard Notes turns a toolbar plugin on or off for all notes at once, and loads it on every note. Clicking its name in Standard Notes' toolbar bar stores a per-note choice that Standard Notes doesn't use for toolbar plugins, and that plugins can't read. That's why this plugin chooses its notes itself and hides on the rest. To turn it off everywhere, disable it in Preferences → Plugins.
 - To know which note is open, the plugin has to read it. It only does that once you've chosen a note (or pressed Open), and never writes to it.
 - Plugins get no browser storage of their own, so settings live in the plugin's preferences in your account.
+- A plugin can only live in the bottom toolbar, as a note type, or as a theme. It can't open a tab or window of its own: the desktop app sends any new window to your web browser, outside Standard Notes, where the plugin couldn't read the note or save settings. Full size (⤢) is the nearest thing to a tab.
 
 ## Install (GitHub Pages)
 
@@ -115,12 +116,12 @@ After editing, raise `version` in `docs/ext.json` and run `npm run vendor`. That
 ```
 npm install
 npm test                                        # Node: word list, parsing, sorting, settings, Super import, UI in jsdom
-CHROME_PATH=/path/to/chrome npm run test:browser   # real browser: resizing, touch, copy/paste, download, drag-and-drop
+CHROME_PATH=/path/to/chrome npm run test:browser   # real browser: sizes, touch, copy/paste, download, drag-and-drop
 npm run fixtures                                # rebuild tests/fixtures from Lexical 0.49 (the version Super uses)
 npm run vendor                                  # refresh the vendored relay and the ?v= version stamps
 ```
 
-The browser tests load the plugin from a different site than the page around it, with site isolation on, inside a copy of Standard Notes' note layout. That matters for resizing: Chrome and the desktop app run such a frame in a process of its own, and it stops receiving pointer events as soon as the pointer leaves it. A plain same-site test page hides that. `docs/js/ui/layout.js` explains how the grip works around it.
+The browser tests load the plugin from a different site than the page around it, with site isolation on, inside a copy of Standard Notes' note layout. That is how Standard Notes runs it: Chrome and the desktop app put such a frame in a process of its own, which stops receiving pointer events as soon as the pointer leaves it. That is why there is no drag handle any more (it couldn't get past Standard Notes' own bar above the panel); `docs/js/ui/layout.js` explains how full size finds the room instead.
 
 ## Troubleshooting
 
@@ -128,7 +129,7 @@ The browser tests load the plugin from a different site than the page around it,
 - **The plugin is gone from a note**: expected on notes not set to open automatically, once one is. See "Choosing the notes it's for".
 - **"Waiting for Standard Notes…"**: the page was opened directly, or the permission prompt was dismissed. **Try the demo** previews it.
 - **Download does nothing**: use **Copy list** instead.
-- **The panel won't get taller**: it stops where the window has no more room, and a very fast flick of the mouse can end a resize early. Drag again, a little slower.
+- **Full size leaves a gap after making the window taller**: press ⤡ and ⤢ again. A plugin isn't told when the window grows, only when it gets too small.
 - **An item is in the wrong place**: choose its category in **Items**, or add the word to `words.js`.
 
 ## Privacy and license

@@ -7,8 +7,8 @@
        presets:  [ { id: 'p_xxxx', name, order: [category ids] } ],   store orders (name '' = "Default")
        preset:   <id of the preset in use>,
        autoOpen: [ <note uuid> ],                                     notes where the panel opens by itself
-       others:   'hide'|'show',                                       what the other notes show, once a note is chosen
-       height:   { d, m } }                                           remembered panel height (desktop / mobile)
+       others:   'hide'|'show' }                                      what the other notes show, once a note is chosen
+   (Settings saved by earlier versions may also hold `height`, a remembered drag size; it is dropped.)
 
    Every mutator returns { ok, error?, settings, id? } (or new settings) and never changes its input. */
 (function (root) {
@@ -49,18 +49,15 @@
     return order;
   }
 
-  function heightOf(x) { var n = Math.round(Number(x)); return n >= 140 && n <= 3000 ? n : 0; }
-
   function sanitizeSettings(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var s = { v: 3, lang: 'auto', headings: true, az: false, splitCommas: false,
-              custom: {}, cats: [], presets: [], preset: '', autoOpen: [], others: 'hide', height: { d: 0, m: 0 } };
+              custom: {}, cats: [], presets: [], preset: '', autoOpen: [], others: 'hide' };
     if (raw.lang === 'en' || raw.lang === 'sv') s.lang = raw.lang;
     if (raw.others === 'show') s.others = 'show';
     if (typeof raw.headings === 'boolean') s.headings = raw.headings;
     if (typeof raw.az === 'boolean') s.az = raw.az;
     if (typeof raw.splitCommas === 'boolean') s.splitCommas = raw.splitCommas;
-    if (raw.height && typeof raw.height === 'object') s.height = { d: heightOf(raw.height.d), m: heightOf(raw.height.m) };
 
     var ids = {}, names = {};
     (Array.isArray(raw.cats) ? raw.cats : []).forEach(function (c) {

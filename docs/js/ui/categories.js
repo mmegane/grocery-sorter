@@ -195,15 +195,6 @@
     el.forgetBtn.addEventListener('click', function () {
       armed(el.forgetBtn, function () { return t('forget', { n: Object.keys(ctx.S.custom).length }); }, function () { ctx.edit(function (s) { s.custom = {}; }); });
     });
-    el.sizeRemember.addEventListener('click', function () {
-      var h = ctx.layout.getUserHeight() || ctx.layout.currentHeight(), key = ctx.layout.formKey();
-      ctx.edit(function (s) { s.height[key] = h; });
-    });
-    el.sizeReset.addEventListener('click', function () {
-      var key = ctx.layout.formKey();
-      ctx.layout.setUserHeight(0);
-      ctx.edit(function (s) { s.height[key] = 0; });
-    });
 
     function render() { renderPresets(); renderList(); syncOptions(); }
     function open() { stopEdit(); stopPreset(); el.newErr.textContent = ''; render(); }

@@ -3,7 +3,7 @@
   "name": "Grocery Sorter",
   "content_type": "SN|Component",
   "area": "editor-stack",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Makes a sorted copy of a grocery list by store department (English and Swedish) with your own category order. Reads the note, never edits it.",
   "url": "https://mmegane.github.io/grocery-sorter/index.html",
   "latest_url": "https://mmegane.github.io/grocery-sorter/ext.json"
