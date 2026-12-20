@@ -1,0 +1,25 @@
+{
+  "name": "grocery-sorter",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Standard Notes toolbar plugin that makes a sorted copy of a grocery list (English and Swedish).",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:browser": "node tests/browser/run.mjs",
+    "fixtures": "node tools/make-fixtures.mjs",
+    "vendor": "node tools/vendor.js"
+  },
+  "devDependencies": {
+    "@lexical/headless": "0.49.0",
+    "@lexical/html": "0.49.0",
+    "@lexical/link": "0.49.0",
+    "@lexical/list": "0.49.0",
+    "@lexical/markdown": "0.49.0",
+    "@lexical/rich-text": "0.49.0",
+    "@standardnotes/component-relay": "2.2.2",
+    "jsdom": "26.1.0",
+    "lexical": "0.49.0",
+    "puppeteer-core": "26.3.0"
+  }
+}
