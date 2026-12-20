@@ -187,47 +187,158 @@ const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(l
   });
 
   // ---------------------------------------------------------------- auto-open per note
-  await test('auto-open: tick it on one note, Save; that note opens by itself, others stay collapsed', async () => {
+  await test('auto-open: tick it on one note, Save; that note opens by itself, other notes hide the plugin', async () => {
     const A = noteWith('Milk\n', 'Groceries', {}, '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
     const B = noteWith('Meeting notes\n', 'Work', {}, '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
     const p = await opened({ note: A });
     assert.strictEqual(p.$('autoRow').hidden, false); assert.strictEqual(p.$('autoChk').checked, false);
     p.change('autoChk', true);
     assert.strictEqual(p.$('saveBar').hidden, false);
+    assert.match(p.text('hint'), /only notes set to open automatically show Grocery Sorter/, 'says what happens to other notes');
     p.click('saveBtn');
     const stored = plain(p.host.componentData);
     assert.deepStrictEqual(stored.settings.autoOpen, [A.uuid]);
+    assert.strictEqual(stored.settings.others, 'hide');
     p.close();
     const qa = await ready({ componentData: stored, note: A });
     assert.strictEqual(qa.host.streams(), 1, 'reads the note only to learn which one it is');
     assert.strictEqual(qa.$('panel').hidden, false, 'opened by itself');
     assert.strictEqual(qa.$('autoChk').checked, true);
     assert.ok(qa.d.activeElement === qa.d.body || qa.d.activeElement === null, 'an automatic open never takes keyboard focus');
+    qa.click('closeBtn'); await sleep(10);
+    assert.strictEqual(qa.$('strip').hidden, false, 'closed on a chosen note: the Open bar stays');
     qa.close();
     const qb = await ready({ componentData: stored, note: B });
-    assert.strictEqual(qb.$('panel').hidden, true, 'other notes stay collapsed');
+    assert.strictEqual(qb.$('panel').hidden, true); assert.strictEqual(qb.$('strip').hidden, true);
+    assert.deepStrictEqual(qb.host.sizes, [0], 'height 0 from the start: the Open bar never flashes');
+    assert.deepStrictEqual(qb.errors, []);
     qb.close();
   });
 
-  await test('auto-open: if the same panel is shown another note, it collapses again', async () => {
+  await test('other notes: "Show a small Open bar" keeps the bar there; the choice is saved with the settings', async () => {
+    const A = noteWith('Milk\n', 'Groceries', {}, 'note-a'), B = noteWith('Work\n', 'Work', {}, 'note-b');
+    const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, note: A });
+    p.click('catBtn');
+    assert.strictEqual(p.$('othersSel').value, 'hide');
+    p.change('othersSel', 'show');
+    p.click('catDone'); p.click('saveBtn');
+    const stored = plain(p.host.componentData);
+    assert.strictEqual(stored.settings.others, 'show');
+    p.close();
+    const q = await ready({ componentData: stored, note: B });
+    assert.strictEqual(q.$('strip').hidden, false); assert.strictEqual(q.host.lastSize(), 30);
+    q.close();
+  });
+
+  await test('auto-open: if the same panel is shown another note, it hides again (or collapses, with the Open bar shown)', async () => {
     const A = noteWith('Milk\n', 'Groceries', {}, 'note-a'), B = noteWith('Work\n', 'Work', {}, 'note-b');
     const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, note: A });
     assert.strictEqual(p.$('panel').hidden, false);
     p.host.pushNote(B); await sleep(10);
-    assert.strictEqual(p.$('panel').hidden, true);
+    assert.strictEqual(p.$('panel').hidden, true); assert.strictEqual(p.$('strip').hidden, true);
+    assert.strictEqual(p.host.lastSize(), 0);
+    p.host.pushNote(A); await sleep(10);
+    assert.strictEqual(p.$('panel').hidden, false, 'and opens again on the chosen note');
+    p.close();
+    const q = await ready({ componentData: { settings: { autoOpen: ['note-a'], others: 'show' } }, note: A });
+    q.host.pushNote(B); await sleep(10);
+    assert.strictEqual(q.$('panel').hidden, true); assert.strictEqual(q.$('strip').hidden, false);
+    q.close();
+  });
+
+  await test('hidden: if the note never arrives, the Open bar comes back rather than staying hidden', async () => {
+    const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, silent: true });
+    assert.strictEqual(p.host.lastSize(), 0);
+    await sleep(3600);
+    assert.strictEqual(p.$('strip').hidden, false); assert.strictEqual(p.host.lastSize(), 30);
     p.close();
   });
 
   // ---------------------------------------------------------------- resizing
-  // jsdom has no layout, so the iframe never moves: a trustworthy screenY changes exactly like clientY.
-  // `screenScale` < 1 imitates environments that report screenY in another scale (touch emulation).
-  async function drag(p, dy, screenScale = 1) {
-    const at = k => ({ clientY: 300 + k, screenY: 600 + Math.round(k * screenScale) });
+  // jsdom has no layout: the frame never really changes size, so the pointer's distance from the
+  // frame's bottom edge changes exactly like clientY. (The browser tests drag in a real, separate-
+  // process frame.) Everything here is 140px tall when sized automatically, as nothing has a height.
+  async function drag(p, dy) {
+    const at = k => ({ clientY: 300 + k });
     p.pointer('grab', 'pointerdown', at(0));
     for (let i = 1; i <= 4; i++) p.pointer('grab', 'pointermove', at(Math.round(dy * i / 4)));
     await sleep(40);
     p.pointer('grab', 'pointerup', at(dy));
   }
+
+  await test('drag handle: pressing grows the frame upward at once; the panel stays at the bottom and its edge follows the pointer', async () => {
+    const p = await opened({ note: noteWith('Milk\n') });
+    const start = p.host.lastSize();
+    p.pointer('grab', 'pointerdown', { clientY: 300 });
+    assert.strictEqual(p.host.lastSize(), start + 150, 'room above the panel for the pointer to move into');
+    assert.ok(p.$('app').classList.contains('resizing'));
+    assert.strictEqual(p.$('panel').style.height, start + 'px', 'the panel is still drawn at its own size');
+    p.pointer('grab', 'pointermove', { clientY: 260 });
+    assert.strictEqual(p.$('panel').style.height, (start + 40) + 'px', 'its top edge follows the pointer');
+    assert.strictEqual(p.host.lastSize(), start + 40 + 300, 'and the frame keeps plenty of room above it');
+    p.pointer('grab', 'pointermove', { clientY: 200 });
+    assert.strictEqual(p.host.lastSize(), start + 40 + 300, 'no need to grow yet');
+    p.pointer('grab', 'pointermove', { clientY: 100 });
+    assert.strictEqual(p.host.lastSize(), start + 200 + 300, 'near the top of the frame, it grows again');
+    p.pointer('grab', 'pointerup', { clientY: 250 });
+    assert.strictEqual(p.host.lastSize(), start + 50, 'the size is set where the button came up');
+    await sleep(650);
+    assert.ok(!p.$('app').classList.contains('resizing'), 'then the normal layout returns');
+    assert.strictEqual(p.$('panel').style.height, '');
+    p.close();
+  });
+
+  await test('drag handle: a click without moving keeps the size; other buttons do nothing', async () => {
+    const p = await opened({ note: noteWith('Milk\n') });
+    const start = p.host.lastSize();
+    p.pointer('grab', 'pointerdown', { clientY: 300 });
+    p.pointer('grab', 'pointerup', { clientY: 300 });
+    assert.strictEqual(p.host.lastSize(), start);
+    const sent = p.host.sizes.length;
+    p.pointer('grab', 'pointerdown', { clientY: 300, button: 2, buttons: 2 });
+    p.pointer('grab', 'pointermove', { clientY: 100, buttons: 2 });
+    assert.strictEqual(p.host.sizes.length, sent, 'the right button does not start a drag');
+    p.close();
+  });
+
+  await test('drag handle: a button released outside the frame ends the drag at the last place the pointer was seen', async () => {
+    const p = await opened({ note: noteWith('Milk\n') });
+    const start = p.host.lastSize();
+    p.pointer('grab', 'pointerdown', { clientY: 300 });
+    p.pointer('grab', 'pointermove', { clientY: 180 });
+    // the button comes up above the frame, where nothing tells the plugin; the next move over it has no button held
+    p.pointer('grab', 'pointermove', { clientY: 600, buttons: 0 });
+    assert.strictEqual(p.host.lastSize(), start + 120);
+    p.pointer('grab', 'pointermove', { clientY: 50, buttons: 0 });
+    assert.strictEqual(p.host.lastSize(), start + 120, 'later moves resize nothing');
+    p.close();
+  });
+
+  await test('drag handle: Escape during a drag puts the size back and leaves an open sheet open', async () => {
+    const p = await opened({ note: noteWith('Milk\n') });
+    p.click('catBtn');
+    const before = p.host.lastSize();
+    p.pointer('grab', 'pointerdown', { clientY: 300 });
+    p.pointer('grab', 'pointermove', { clientY: 100 });
+    p.key(p.d.body, 'Escape');
+    assert.strictEqual(p.host.lastSize(), before);
+    assert.strictEqual(p.$('catSheet').hidden, false, 'the sheet stays open');
+    p.pointer('grab', 'pointermove', { clientY: 50 });
+    p.pointer('grab', 'pointerup', { clientY: 50 });
+    assert.strictEqual(p.host.lastSize(), before, 'the drag is over');
+    p.close();
+  });
+
+  await test('drag handle: touch follows the finger that pressed it', async () => {
+    const p = await opened({ note: noteWith('Milk\n') });
+    const start = p.host.lastSize(), finger = { pointerType: 'touch', pointerId: 7 };
+    p.pointer('grab', 'pointerdown', Object.assign({ clientY: 300 }, finger));
+    p.pointer('grab', 'pointermove', Object.assign({ clientY: 200 }, finger));
+    p.pointer('grab', 'pointermove', { clientY: 20, pointerType: 'touch', pointerId: 8 });   // another finger
+    p.pointer('grab', 'pointerup', Object.assign({ clientY: 210 }, finger));
+    assert.strictEqual(p.host.lastSize(), start + 90);
+    p.close();
+  });
 
   await test('drag handle: dragging up grows the panel through set-size; down shrinks; limits', async () => {
     const p = await opened({ note: noteWith('Milk\n') });
@@ -241,14 +352,6 @@ const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(l
     await drag(p, -9000);
     assert.strictEqual(p.host.lastSize(), 680, 'capped at 85% of the screen height');
     assert.strictEqual(p.host.dataWrites(), 0, 'resizing never writes settings');
-    p.close();
-  });
-
-  await test('drag handle: when screenY is in another scale, it follows the pointer through clientY instead', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const start = p.host.lastSize();
-    await drag(p, -200, 0.4);      // screenY moves only 80px for a 200px drag, like Chrome's touch emulation
-    assert.strictEqual(p.host.lastSize(), start + 200);
     p.close();
   });
 

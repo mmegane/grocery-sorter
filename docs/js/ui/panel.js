@@ -109,8 +109,12 @@
     el.downloadBtn.addEventListener('click', download);
     // Picking a store order is session state: it is not saved by itself, so it never reloads the toolbar.
     el.presetMain.addEventListener('change', function () { ctx.update(GS.setActivePreset(ctx.S, el.presetMain.value)); });
+    // The first note set to open automatically also makes the other notes hide the plugin: say so.
     el.autoChk.addEventListener('change', function () {
-      if (ctx.raw) ctx.update(GS.setAutoOpen(ctx.S, ctx.raw.uuid, el.autoChk.checked));
+      if (!ctx.raw) return;
+      var hidBefore = GS.hidesOtherNotes(JSON.parse(ctx.savedJson));
+      ctx.update(GS.setAutoOpen(ctx.S, ctx.raw.uuid, el.autoChk.checked));
+      if (!hidBefore && GS.hidesOtherNotes(ctx.S)) ctx.setHint(t('autoHint'));
     });
 
     return { render: render, hideResult: hideResult, makeCopy: makeCopy };

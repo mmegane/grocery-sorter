@@ -179,6 +179,7 @@
     function syncOptions() {
       var S = ctx.S;
       el.langSel.value = S.lang; el.headsChk.checked = S.headings; el.azChk.checked = S.az; el.splitChk.checked = S.splitCommas;
+      el.othersSel.value = S.others;
       if (!el.resetBtn._armed) el.resetBtn.textContent = t('resetOrder');
       if (!el.forgetBtn._armed) el.forgetBtn.textContent = t('forget', { n: Object.keys(S.custom).length });
       if (!el.editDelete._armed) el.editDelete.textContent = t('del');
@@ -187,6 +188,7 @@
     el.headsChk.addEventListener('change', function () { ctx.edit(function (s) { s.headings = el.headsChk.checked; }); });
     el.azChk.addEventListener('change', function () { ctx.edit(function (s) { s.az = el.azChk.checked; }); });
     el.splitChk.addEventListener('change', function () { ctx.edit(function (s) { s.splitCommas = el.splitChk.checked; }); });
+    el.othersSel.addEventListener('change', function () { ctx.edit(function (s) { s.others = el.othersSel.value; }); });
     el.resetBtn.addEventListener('click', function () {
       armed(el.resetBtn, function () { return t('resetOrder'); }, function () { ctx.update(GS.resetOrder(ctx.S)); });
     });

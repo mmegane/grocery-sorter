@@ -2,9 +2,11 @@
    official ComponentRelay, loads/saves settings and starts the screens in js/ui/.
 
    Three behaviours here exist because of how Standard Notes treats toolbar plugins:
-   - It loads every toolbar plugin on every note. So the panel starts collapsed and reads nothing
-     (and asks for no permission) until you open it, or until it finds a note where you chose
-     "Open automatically on this note".
+   - It loads every toolbar plugin on every note, and has no way to turn one on for some notes
+     only. So the plugin does that itself: it opens by itself on the notes you choose ("Open
+     automatically on this note") and, once there is one, hides on all the others. To know which
+     note it is on, it reads the note (it never asks for that, or reads anything, before a note
+     has been chosen or the panel opened).
    - Every settings write makes it reload its toolbar, which closes an open panel until you switch
      notes. So edits are kept in memory and written once, when you press Save.
    - This plugin never saves, creates or deletes notes. */
@@ -22,7 +24,7 @@
    'manual', 'manualText', 'hint', 'demoBtn', 'catSheet', 'catDone', 'presetSel', 'presetNew', 'presetRename', 'presetDelete',
    'presetCard', 'presetCardTitle', 'presetInput', 'presetErr', 'presetOk', 'presetCancel', 'cats', 'editCard', 'editInput',
    'editErr', 'editSave', 'editCancel', 'editDelete', 'newInput', 'newAdd', 'newErr', 'langSel', 'headsChk', 'azChk', 'splitChk',
-   'sizeRemember', 'sizeReset', 'resetBtn', 'forgetBtn', 'itemSheet', 'itemDone', 'onlyUnknown', 'itemRows', 'saveBar',
+   'othersSel', 'sizeRemember', 'sizeReset', 'resetBtn', 'forgetBtn', 'itemSheet', 'itemDone', 'onlyUnknown', 'itemRows', 'saveBar',
    'saveText', 'saveBtn', 'discardBtn'].forEach(function (id) { el[id] = $(id); });
 
   var relay = null, demo = false, streaming = false, sheet = null, waitTimer = 0, openedBy = null;
@@ -112,10 +114,12 @@
     if (!stored) { try { stored = JSON.parse(localStorage.getItem(LS_KEY)); } catch (e) { stored = null; } }
     ctx.S = GS.sanitizeSettings(stored);
     ctx.savedKey = GS.definitionsKey(ctx.S); ctx.savedJson = JSON.stringify(ctx.S);
+    // Hidden until the note turns out to be one of the chosen ones, so other notes never flash the bar.
+    if (GS.hidesOtherNotes(ctx.S)) layout.setHidden(true);
     layout.setUserHeight(ctx.S.height[layout.formKey()] || 0);
     applyLang();
     ctx.recompute();
-    if (ctx.S.autoOpen.length) startStreaming();      // only to learn which note this is
+    if (ctx.S.autoOpen.length) startStreaming();      // to learn which note this is
   }
 
   // ---------- the working note (read-only) ----------
@@ -123,8 +127,8 @@
     if (!relay || streaming) return;
     streaming = true;
     relay.streamContextItem(onNote);        // read-only: this plugin never calls any save/create API
-    waitTimer = setTimeout(function () {
-      if (!ctx.raw && !demo) { ctx.setHint(ctx.t('waiting')); el.demoBtn.hidden = false; layout.fit(); }
+    waitTimer = setTimeout(function () {   // no note: show the Open bar, never stay hidden for good
+      if (!ctx.raw && !demo) { layout.setHidden(false); ctx.setHint(ctx.t('waiting')); el.demoBtn.hidden = false; layout.fit(); }
     }, 3500);
   }
 
@@ -139,6 +143,7 @@
       var auto = GS.isAutoOpen(ctx.S, item.uuid);
       if (auto && !layout.isOpen()) openPanel('auto');
       else if (!auto && openedBy === 'auto') closePanel(true);
+      if (!auto && !layout.isOpen()) layout.setHidden(GS.hidesOtherNotes(ctx.S));
     }
   }
 

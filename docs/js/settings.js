@@ -7,6 +7,7 @@
        presets:  [ { id: 'p_xxxx', name, order: [category ids] } ],   store orders (name '' = "Default")
        preset:   <id of the preset in use>,
        autoOpen: [ <note uuid> ],                                     notes where the panel opens by itself
+       others:   'hide'|'show',                                       what the other notes show, once a note is chosen
        height:   { d, m } }                                           remembered panel height (desktop / mobile)
 
    Every mutator returns { ok, error?, settings, id? } (or new settings) and never changes its input. */
@@ -53,8 +54,9 @@
   function sanitizeSettings(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var s = { v: 3, lang: 'auto', headings: true, az: false, splitCommas: false,
-              custom: {}, cats: [], presets: [], preset: '', autoOpen: [], height: { d: 0, m: 0 } };
+              custom: {}, cats: [], presets: [], preset: '', autoOpen: [], others: 'hide', height: { d: 0, m: 0 } };
     if (raw.lang === 'en' || raw.lang === 'sv') s.lang = raw.lang;
+    if (raw.others === 'show') s.others = 'show';
     if (typeof raw.headings === 'boolean') s.headings = raw.headings;
     if (typeof raw.az === 'boolean') s.az = raw.az;
     if (typeof raw.splitCommas === 'boolean') s.splitCommas = raw.splitCommas;
@@ -202,6 +204,9 @@
 
   // ---------- per-note auto-open ----------
   function isAutoOpen(S, noteId) { return !!noteId && S.autoOpen.indexOf(noteId) >= 0; }
+  // Notes not set to open automatically hide the plugin, once at least one note is set to (until
+  // then every note shows the Open bar, or there would be nowhere to start).
+  function hidesOtherNotes(S) { return S.others === 'hide' && S.autoOpen.length > 0; }
   function setAutoOpen(S, noteId, on) {
     if (typeof noteId !== 'string' || !NOTE_ID.test(noteId) || isAutoOpen(S, noteId) === !!on) return S;
     var s = clone(S);
@@ -215,6 +220,6 @@
   GS.activePreset = activePreset; GS.orderOf = orderOf; GS.setOrder = setOrder; GS.resetOrder = resetOrder;
   GS.setActivePreset = setActivePreset; GS.addPreset = addPreset; GS.renamePreset = renamePreset; GS.deletePreset = deletePreset;
   GS.addCategory = addCategory; GS.renameCategory = renameCategory; GS.deleteCategory = deleteCategory; GS.categoryList = categoryList;
-  GS.isAutoOpen = isAutoOpen; GS.setAutoOpen = setAutoOpen;
+  GS.isAutoOpen = isAutoOpen; GS.setAutoOpen = setAutoOpen; GS.hidesOtherNotes = hidesOtherNotes;
   if (typeof module === 'object' && module.exports) module.exports = GS;
 })(typeof self !== 'undefined' ? self : globalThis);

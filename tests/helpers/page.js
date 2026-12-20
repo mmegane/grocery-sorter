@@ -21,7 +21,8 @@ function noteWith(text, title = 'Groceries', extra = {}, uuid = 'note-1') {
     content: Object.assign({ title, text, appData: { 'org.standardnotes.sn': { locked: false } } }, extra) };
 }
 
-function boot({ navLang = 'en-US', note, componentData = {}, query = '' } = {}) {
+// silent: the host never answers stream-context-item (a note that never arrives).
+function boot({ navLang = 'en-US', note, componentData = {}, query = '', silent = false } = {}) {
   const errors = [];
   const vc = new VirtualConsole();
   vc.on('jsdomError', e => errors.push(String(e.stack || e)));
@@ -30,7 +31,7 @@ function boot({ navLang = 'en-US', note, componentData = {}, query = '' } = {}) 
   const fakeParent = {
     postMessage(msg) {
       host.sent.push(msg);
-      if (msg.action === 'stream-context-item') { host.streamMsg = msg; host.pushNote(); }
+      if (msg.action === 'stream-context-item') { host.streamMsg = msg; if (!silent) host.pushNote(); }
       else if (msg.action === 'set-size') host.sizes.push(msg.data.height);
       else if (msg.action === 'set-component-data') host.componentData = JSON.parse(JSON.stringify(msg.data.componentData));
     },
@@ -75,10 +76,13 @@ function boot({ navLang = 'en-US', note, componentData = {}, query = '' } = {}) 
     e.dispatchEvent(new w.Event('change', { bubbles: true }));
   };
   const text = id => $(id).textContent.trim();
-  const pointer = (target, type, props) => {   // jsdom has no PointerEvent constructor: decorate a MouseEvent
-    const ev = new w.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0 }, props));
-    Object.defineProperty(ev, 'pointerId', { value: 1 });
-    Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+  // jsdom has no PointerEvent constructor: decorate a MouseEvent. The left button is held while
+  // pressing and moving, unless `buttons` says otherwise.
+  const pointer = (target, type, props) => {
+    const held = type === 'pointerdown' || type === 'pointermove' ? 1 : 0;
+    const ev = new w.MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, buttons: held }, props));
+    Object.defineProperty(ev, 'pointerId', { value: (props && props.pointerId) || 1 });
+    Object.defineProperty(ev, 'pointerType', { value: (props && props.pointerType) || 'mouse' });
     (typeof target === 'string' ? $(target) : target).dispatchEvent(ev);
   };
   const key = (target, k, extra) => (typeof target === 'string' ? $(target) : target)

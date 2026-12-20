@@ -15,12 +15,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Grocery Sorter</title>
-<link rel="stylesheet" href="css/styles.css?v=2.1.0">
+<link rel="stylesheet" href="css/styles.css?v=2.2.0">
 </head>
 <body>
 <div class="app" id="app">
 
-  <!-- Collapsed: the plugin reads nothing and asks for no permission until it is opened. -->
+  <!-- Collapsed: the plugin reads nothing and asks for no permission until it is opened
+       (or a note has been set to open automatically). Hidden: neither this nor the panel shows. -->
   <div class="strip" id="strip">
     <button class="strip-btn" id="openBtn" type="button">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
@@ -146,6 +147,12 @@
           </div>
 
           <div class="section">
+            <h2 id="othersTitle" data-i="othersTitle"></h2>
+            <p class="help" data-i="othersHelp"></p>
+            <select id="othersSel" aria-labelledby="othersTitle"><option value="hide" data-i="othersHide"></option><option value="show" data-i="othersShow"></option></select>
+          </div>
+
+          <div class="section">
             <h2 data-i="panelSize"></h2>
             <p class="help" data-i="sizeHelp"></p>
             <div class="btnrow tight" style="margin-top:0">
@@ -182,19 +189,19 @@
   </div>
 </div>
 
-<script src="js/vendor/component-relay.js?v=2.1.0"></script>
-<script src="js/words.js?v=2.1.0"></script>
-<script src="js/classify.js?v=2.1.0"></script>
-<script src="js/notes.js?v=2.1.0"></script>
-<script src="js/sorter.js?v=2.1.0"></script>
-<script src="js/output.js?v=2.1.0"></script>
-<script src="js/settings.js?v=2.1.0"></script>
-<script src="js/i18n.js?v=2.1.0"></script>
-<script src="js/clipboard.js?v=2.1.0"></script>
-<script src="js/ui/layout.js?v=2.1.0"></script>
-<script src="js/ui/panel.js?v=2.1.0"></script>
-<script src="js/ui/categories.js?v=2.1.0"></script>
-<script src="js/ui/items.js?v=2.1.0"></script>
-<script src="js/app.js?v=2.1.0"></script>
+<script src="js/vendor/component-relay.js?v=2.2.0"></script>
+<script src="js/words.js?v=2.2.0"></script>
+<script src="js/classify.js?v=2.2.0"></script>
+<script src="js/notes.js?v=2.2.0"></script>
+<script src="js/sorter.js?v=2.2.0"></script>
+<script src="js/output.js?v=2.2.0"></script>
+<script src="js/settings.js?v=2.2.0"></script>
+<script src="js/i18n.js?v=2.2.0"></script>
+<script src="js/clipboard.js?v=2.2.0"></script>
+<script src="js/ui/layout.js?v=2.2.0"></script>
+<script src="js/ui/panel.js?v=2.2.0"></script>
+<script src="js/ui/categories.js?v=2.2.0"></script>
+<script src="js/ui/items.js?v=2.2.0"></script>
+<script src="js/app.js?v=2.2.0"></script>
 </body>
 </html>

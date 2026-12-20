@@ -119,6 +119,16 @@ t('auto-open: per-note list, idempotent toggles, invalid ids ignored, capped at 
   assert.strictEqual(big.autoOpen.length, 500); assert.ok(!G.isAutoOpen(big, 'n0') && G.isAutoOpen(big, 'n500'));
   assert.strictEqual(S0().autoOpen.length, 0, 'inputs are never mutated');
 });
+t('other notes: hidden by default once a note opens automatically; "show" kept; anything else means hide', () => {
+  assert.strictEqual(S0().others, 'hide');
+  assert.strictEqual(G.sanitizeSettings({ others: 'show' }).others, 'show');
+  ['all', true, 1, null].forEach(v => assert.strictEqual(G.sanitizeSettings({ others: v }).others, 'hide'));
+  assert.ok(!G.hidesOtherNotes(S0()), 'no note chosen yet: every note shows the Open bar');
+  const one = G.setAutoOpen(S0(), 'note-1', true);
+  assert.ok(G.hidesOtherNotes(one));
+  assert.ok(!G.hidesOtherNotes(Object.assign({}, one, { others: 'show' })));
+  assert.notStrictEqual(G.definitionsKey(Object.assign({}, one, { others: 'show' })), G.definitionsKey(one), 'a change to save');
+});
 t('definitionsKey: only definitions count as unsaved changes, not which store order is in use', () => {
   const S = G.addPreset(S0(), 'Willys', () => 'p_willys01').settings;
   const k = G.definitionsKey(S);

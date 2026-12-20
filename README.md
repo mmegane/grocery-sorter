@@ -4,15 +4,23 @@ A bottom-toolbar plugin for Standard Notes (desktop, web and iPhone) that makes 
 
 ## Using it
 
-The plugin appears as a thin **Grocery Sorter** strip under the note editor, not in the note-type menu. It stays collapsed and reads nothing until you press **Open**.
+The plugin lives in Standard Notes' bottom toolbar, not in the note-type menu. Until you choose a note for it, every note shows a thin **Grocery Sorter** bar with **Open**, and it reads nothing until you press it.
+
+**Choosing the notes it's for.** Open it on your grocery list and tick **Open automatically on this note**, then **Save**. From then on it opens by itself on that note (and any others you tick), and **hides on every other note**. Standard Notes has no setting to turn a toolbar plugin on for some notes only, so the plugin does this itself.
+
+- On the other notes, the only thing left is Standard Notes' own thin bar with the plugin's name, which it draws above every toolbar plugin. The optional companion theme removes that too (see [Hiding the bar on other notes](#hiding-the-bar-on-other-notes-optional)).
+- To use it on one more note: on a chosen note, open **Categories** → **Other notes** → **Show a small Open bar** → **Save**. Go to the new note, press **Open**, tick **Open automatically on this note**, set **Other notes** back to **Hide Grocery Sorter**, and **Save**.
+- Untick the box on every note and you're back to the start: the Open bar on every note.
+
+In the panel:
 
 - **Make sorted copy** prepares the result. Then:
   - **Copy list** and paste into a new note. A Super note gets real checkboxes, checked ones stay checked. A plain-text note gets Markdown (`- [ ]`, `- [x]`).
   - **Download .md** and use the Account menu → **Import**. The file name, "Sorted <note name> <date time>", becomes the note title.
   - **Copy title** copies the same title for a note you create yourself. In Swedish the prefix is "Sorterad".
 - **Store order**: pick which store's category order to use (shown once you have two or more).
-- **Open automatically on this note**: tick it on your grocery note and the panel opens by itself there, and only there.
-- **Drag the bar at the top of the panel** to resize it. Arrow keys work too, and Home, Escape or a double-click returns to the automatic size.
+- **Open automatically on this note**: chooses this note (see above). Untick it to stop using the plugin here.
+- **Resize the panel with the grip at its top**: the strip with a short line, just below Standard Notes' own "Grocery Sorter" bar (that bar belongs to Standard Notes and doesn't resize anything). Press it and drag up or down. While you drag, Standard Notes' bar moves up out of the way, and it comes back down when you let go. Escape during a drag cancels it. With the grip focused, arrow keys resize too, and Home, Escape or a double-click returns to the automatic size.
 
 ### What counts as an item
 
@@ -29,7 +37,7 @@ Open **Categories** to:
 - manage **store orders**: New (starts as a copy of the order in use), Rename, Delete,
 - drag the handle (or use the arrows) to set the order of the store order in use,
 - **add your own category**. It's shared by every store order and appears in bold. Use the pencil to rename or delete it,
-- choose language (Automatic / English / Svenska), headings, A–Z within a category, comma splitting and the panel size to remember.
+- choose language (Automatic / English / Svenska), headings, A–Z within a category, comma splitting, what **other notes** show (nothing, or a small Open bar) and the panel size to remember.
 
 Open **Items** to put any item in any category, your own included, or to **Skip** it (leave it out of the copy). "Automatic" goes back to the built-in word list. Choices apply to every note.
 
@@ -42,7 +50,8 @@ Why a Save button: in Standard Notes' current code, every time a plugin saves it
 ### What Standard Notes does and doesn't allow
 
 - Plugins can't create notes. Creating a note needs a permission Standard Notes only grants its own legacy plugins, so this plugin prepares the copy and you paste or import it.
-- A toolbar plugin is loaded on every note, and clicking its name in Standard Notes' toolbar bar doesn't turn it off for that note. That's why this plugin starts collapsed and has its own per-note auto-open. To turn it off everywhere, disable it in Preferences → Plugins.
+- Standard Notes turns a toolbar plugin on or off for all notes at once, and loads it on every note. Clicking its name in Standard Notes' toolbar bar stores a per-note choice that Standard Notes doesn't use for toolbar plugins, and that plugins can't read. That's why this plugin chooses its notes itself and hides on the rest. To turn it off everywhere, disable it in Preferences → Plugins.
+- To know which note is open, the plugin has to read it. It only does that once you've chosen a note (or pressed Open), and never writes to it.
 - Plugins get no browser storage of their own, so settings live in the plugin's preferences in your account.
 
 ## Install (GitHub Pages)
@@ -53,6 +62,16 @@ Why a Save button: in Standard Notes' current code, every time a plugin saves it
 4. Check that `https://YOURNAME.github.io/grocery-sorter/ext.json` shows JSON in a browser, and that `.../index.html?demo` shows a working demo.
 5. In Standard Notes: Preferences → Plugins → paste the `ext.json` link into **Install Custom Plugin**. (Already installed? Nothing to do: the address is the same.)
 6. The first time you open the panel, Standard Notes asks whether the plugin may interact with your working note. That is read access to the note you are viewing.
+
+### Hiding the bar on other notes (optional)
+
+On notes where the plugin hides itself, Standard Notes still draws its thin bar with the plugin's name. A plugin can't remove that, but a theme can. `docs/hide-bar/` is a tiny companion "theme" that changes no colours: it only hides that bar on notes where every toolbar plugin has hidden itself.
+
+1. In `docs/hide-bar/ext.json`, replace `YOURNAME` with your GitHub username (2 places) and push.
+2. In Standard Notes: Preferences → Plugins → **Install Custom Plugin** → `https://YOURNAME.github.io/grocery-sorter/hide-bar/ext.json`.
+3. Open the **Quick settings** menu (the themes icon at the bottom of the window) and switch on **Grocery Sorter: hide bar on other notes**. It sits on top of whatever theme you use. Standard Notes keeps active themes per device, so switch it on on your iPhone too.
+
+If another toolbar plugin is showing on a note, the bar stays, since it carries that plugin's name too.
 
 ## Project layout
 
@@ -72,6 +91,7 @@ docs/                      the plugin, published by GitHub Pages
   js/ui/*.js               panel layout and resizing, main panel, Categories, Items
   js/app.js                wiring and the connection to Standard Notes
   js/vendor/               the official @standardnotes/component-relay library (unmodified)
+  hide-bar/                the optional companion theme (manifest and stylesheet)
 tests/                     Node tests and real-browser tests (not published)
 tools/                     fixture generator and the vendor/version tool
 ```
@@ -100,11 +120,15 @@ npm run fixtures                                # rebuild tests/fixtures from Le
 npm run vendor                                  # refresh the vendored relay and the ?v= version stamps
 ```
 
+The browser tests load the plugin from a different site than the page around it, with site isolation on, inside a copy of Standard Notes' note layout. That matters for resizing: Chrome and the desktop app run such a frame in a process of its own, and it stops receiving pointer events as soon as the pointer leaves it. A plain same-site test page hides that. `docs/js/ui/layout.js` explains how the grip works around it.
+
 ## Troubleshooting
 
 - **The panel disappeared after Save**: expected (see Saving). Switch to another note and back.
+- **The plugin is gone from a note**: expected on notes not set to open automatically, once one is. See "Choosing the notes it's for".
 - **"Waiting for Standard Notes…"**: the page was opened directly, or the permission prompt was dismissed. **Try the demo** previews it.
 - **Download does nothing**: use **Copy list** instead.
+- **The panel won't get taller**: it stops where the window has no more room, and a very fast flick of the mouse can end a resize early. Drag again, a little slower.
 - **An item is in the wrong place**: choose its category in **Items**, or add the word to `words.js`.
 
 ## Privacy and license

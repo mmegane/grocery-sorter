@@ -1,38 +1,73 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Mock Standard Notes host</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
+  /* The note view of Standard Notes, as far as the bottom toolbar is concerned: the same elements,
+     classes and rules (Tailwind's reset, _editor.scss, _modals.scss), so the plugin's frame grows and
+     shrinks, and gets cut off, the way it does in the app. */
+  *, ::before, ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: #ddd; }
+  iframe { display: block; vertical-align: middle; }
   html, body { height: 100%; margin: 0; font: 14px system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
-  #paste { flex: 1; min-height: 60px; overflow: auto; padding: 12px; outline: none; border-bottom: 1px solid #ccc; }
-  #bar { height: 24px; display: flex; align-items: center; padding: 0 8px; font: bold 12px system-ui; background: #eee; }
-  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #root { display: flex; height: 100%; }
+  .h-full { height: 100%; } .w-full { width: 100%; } .flex-grow { flex-grow: 1; } .bg-transparent { background-color: transparent; }
+  .overflow-auto { overflow: auto; }
+  .section.editor { display: flex; flex-direction: column; flex-grow: 1; overflow-y: hidden; }
+  .content-title-bar { width: 100%; padding: 14px; border-bottom: 1px solid #ddd; }
+  #editor-content { flex: 1; display: flex; position: relative; }
+  #editor-content .editable { overflow-y: scroll; width: 100%; border: none; outline: none; padding: 15px; resize: none; font: inherit; }
+  #editor-pane-component-stack { width: 100%; margin-top: auto; overflow: visible; }
+  #editor-pane-component-stack .component-stack-item { width: 100%; position: relative; }
+  #editor-pane-component-stack .component-stack-item iframe { width: 100%; border-top: 1px solid #ccc; background: #fff; }
+  .component-view { flex-grow: 1; display: flex; flex-direction: column; position: relative; overflow-y: auto; }
+  #component-stack-menu-bar { display: flex; height: 1.5rem; width: 100%; align-items: center; justify-content: space-between;
+    border-top-width: 1px; padding: 0 .5rem; background: #f2f2f2; font: bold 12px system-ui; cursor: pointer; }
 </style></head>
 <body>
-<!-- Stands in for the note editor; the toolbar plugin below takes space from it as it grows. -->
-<div id="paste" contenteditable="true"></div>
-<div id="editor-pane-component-stack">
-  <div id="bar">Grocery Sorter</div>
-  <div id="wrap"><iframe id="ed" sandbox="allow-scripts allow-top-navigation-by-user-activation allow-popups allow-modals allow-forms allow-downloads"></iframe></div>
+<div id="root">
+  <div class="section editor sn-component h-full">
+    <div class="content-title-bar" id="title">Groceries</div>
+    <div id="editor-content" class="editor-content overflow-auto">
+      <textarea class="editable" id="paste"></textarea>
+    </div>
+    <div id="editor-pane-component-stack">
+      <div id="component-stack-menu-bar">Grocery Sorter</div>
+      <div class="sn-component">
+        <div class="component-view component-stack-item" id="wrap">
+          <iframe class="h-full w-full flex-grow bg-transparent" data-component-viewer-id="viewer-1" frameborder="0"
+            sandbox="allow-scripts allow-top-navigation-by-user-activation allow-popups allow-modals allow-forms allow-downloads"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
 <script>
-// Mimics Standard Notes' side of the component protocol for a bottom-toolbar ("editor-stack") plugin.
-window.__sent = []; window.__writes = []; window.__data = {}; window.__paste = null;
-var q = new URLSearchParams(location.search), ed = document.getElementById('ed'), wrap = document.getElementById('wrap');
-var streamMsg = null, note = null;
+// Standard Notes' side of the component protocol for a bottom-toolbar ("editor-stack") plugin.
+// ?bar=N makes the note's title bar N px tall, leaving the toolbar less room. ?hidebar=1 adds the
+// optional companion theme (docs/hide-bar/hide-bar.css) the way Standard Notes adds a theme.
+window.__sent = []; window.__writes = []; window.__data = {}; window.__paste = null; window.__sizes = [];
+var q = new URLSearchParams(location.search), ed = document.querySelector('iframe'), streamMsg = null, note = null;
+if (q.get('bar')) document.getElementById('title').style.cssText = 'flex: none; height: ' + q.get('bar') + 'px';
+if (q.get('hidebar')) { var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hide-bar.css'; document.head.appendChild(link); }
+document.getElementById('paste').value = Array.from({ length: 60 }, function (_, i) { return 'Line ' + (i + 1) + ' of the note being edited'; }).join('\n');
 try { window.__data = JSON.parse(q.get('data') || '{}'); } catch (e) { /* none */ }
 fetch('/fixture/' + (q.get('fixture') || 'text')).then(function (r) { return r.json(); }).then(function (n) { note = n; push(); });
 function toPlugin(m) { ed.contentWindow.postMessage(m, '*'); }
 function reply(orig, action, data) { toPlugin({ action: action, data: data, original: { messageId: orig.messageId } }); }
 function push() { if (streamMsg && note) reply(streamMsg, 'reply', { item: note }); }
+// ComponentViewer.getIframe and handleSetSizeEvent: the size goes on the iframe's parent element
+function getIframe() { return Array.from(document.getElementsByTagName('iframe')).find(function (f) { return f.dataset.componentViewerId === 'viewer-1'; }); }
 window.addEventListener('message', function (e) {
   if (e.source !== ed.contentWindow) return;
   var m = e.data; window.__sent.push(m.action);
   if (/^(save|create|delete|associate|deassociate)/.test(m.action)) window.__writes.push(m.action);
   if (m.action === 'stream-context-item') { streamMsg = m; push(); }
   else if (m.action === 'set-component-data') window.__data = m.data.componentData;
-  else if (m.action === 'set-size') {   // the same thing Standard Notes does in ComponentViewer.handleSetSizeEvent
+  else if (m.action === 'set-size') {
+    var parent = getIframe() && getIframe().parentElement;
+    if (!parent) return;
     var d = m.data, w = typeof d.width === 'string' ? d.width : d.width + 'px', h = typeof d.height === 'string' ? d.height : d.height + 'px';
-    wrap.setAttribute('style', 'width:' + w + '; height:' + h + ';');
+    parent.setAttribute('style', 'width:' + w + '; height:' + h + ';');
+    window.__sizes.push(d.height);
   }
 });
 document.getElementById('paste').addEventListener('paste', function (e) {
