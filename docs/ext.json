@@ -1,5 +1,5 @@
 {
-  "identifier": "io.github.YOURNAME.grocery-sorter-notetype",
+  "identifier": "io.github.mmegane.grocery-sorter-notetype",
   "name": "Grocery Sorter",
   "content_type": "SN|Component",
   "area": "editor-editor",
@@ -7,6 +7,6 @@
   "file_type": "md",
   "version": "3.0.0",
   "description": "A note type for grocery lists: add items, check them off, and see them sorted by store department (English and Swedish) in the order of your store. Saves the note as a plain Markdown checklist.",
-  "url": "https://YOURNAME.github.io/grocery-sorter/editor.html",
-  "latest_url": "https://YOURNAME.github.io/grocery-sorter/ext.json"
+  "url": "https://mmegane.github.io/grocery-sorter/editor.html",
+  "latest_url": "https://mmegane.github.io/grocery-sorter/ext.json"
 }
