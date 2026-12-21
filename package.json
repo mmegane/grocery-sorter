@@ -1,8 +1,8 @@
 {
   "name": "grocery-sorter",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "private": true,
-  "description": "Standard Notes toolbar plugin that makes a sorted copy of a grocery list (English and Swedish).",
+  "description": "Standard Notes note type (editor plugin) for grocery lists, sorted by store department (English and Swedish).",
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "test": "node tests/run.js",

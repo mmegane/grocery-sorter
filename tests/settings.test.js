@@ -10,13 +10,13 @@ t('defaults: one unnamed default preset holding the default order', () => {
   const s = S0();
   assert.strictEqual(s.presets.length, 1); assert.strictEqual(s.preset, G.DEFAULT_PRESET); assert.strictEqual(s.presets[0].name, '');
   assert.deepStrictEqual(ids(s), G.DEFAULT_ORDER); assert.strictEqual(s.splitCommas, false);
-  assert.strictEqual(s.height, undefined); assert.deepStrictEqual(s.autoOpen, []);
+  assert.strictEqual(s.view, 'aisle'); assert.strictEqual(s.height, undefined);
 });
 t('garbage in, valid settings out', () => {
-  [null, undefined, 'x', 5, [], { order: 'no', cats: 'no', custom: 7, presets: 'no', height: 'tall', autoOpen: 'all' }].forEach(raw => {
+  [null, undefined, 'x', 5, [], { order: 'no', cats: 'no', custom: 7, presets: 'no', height: 'tall', view: 'grid' }].forEach(raw => {
     const s = G.sanitizeSettings(raw);
     assert.deepStrictEqual(ids(s), G.DEFAULT_ORDER); assert.deepStrictEqual(s.cats, []); assert.deepStrictEqual(s.custom, {});
-    assert.strictEqual(s.presets.length, 1); assert.deepStrictEqual(s.autoOpen, []);
+    assert.strictEqual(s.presets.length, 1); assert.strictEqual(s.view, 'aisle');
   });
 });
 t('migration: the previous version\'s single `order` becomes the default preset', () => {
@@ -107,39 +107,17 @@ t('categoryList: names in the requested language, custom names untouched, active
   assert.strictEqual(sv[0].name, 'Mejeri & ägg'); assert.strictEqual(en[0].name, 'Dairy & eggs');
   assert.deepStrictEqual(sv.find(c => c.id === 'u_apotek01'), { id: 'u_apotek01', name: 'Apotek', builtin: false });
 });
-t('auto-open: per-note list, idempotent toggles, invalid ids ignored, capped at 500 (oldest dropped)', () => {
-  const id = '3f2a8c1e-77b0-4c1d-9f43-1a2b3c4d5e6f';
-  let S = G.setAutoOpen(S0(), id, true);
-  assert.ok(G.isAutoOpen(S, id)); assert.ok(!G.isAutoOpen(S, 'other-note')); assert.ok(!G.isAutoOpen(S, undefined));
-  assert.strictEqual(G.setAutoOpen(S, id, true), S, 'already on: unchanged');
-  assert.ok(!G.isAutoOpen(G.setAutoOpen(S, id, false), id));
-  assert.strictEqual(G.setAutoOpen(S, 'bad id!', true), S); assert.strictEqual(G.setAutoOpen(S, 42, true), S);
-  assert.deepStrictEqual(G.sanitizeSettings({ autoOpen: [id, id, 'ok-1', 'bad id', 7] }).autoOpen, [id, 'ok-1']);
-  let big = S0(); for (let i = 0; i < 501; i++) big = G.setAutoOpen(big, 'n' + i, true);
-  assert.strictEqual(big.autoOpen.length, 500); assert.ok(!G.isAutoOpen(big, 'n0') && G.isAutoOpen(big, 'n500'));
-  assert.strictEqual(S0().autoOpen.length, 0, 'inputs are never mutated');
+t('view: "aisle" (grouped by store order) unless "written"', () => {
+  assert.strictEqual(G.sanitizeSettings({ view: 'written' }).view, 'written');
+  ['list', 1, null, true].forEach(v => assert.strictEqual(G.sanitizeSettings({ view: v }).view, 'aisle'));
 });
-t('other notes: hidden by default once a note opens automatically; "show" kept; anything else means hide', () => {
-  assert.strictEqual(S0().others, 'hide');
-  assert.strictEqual(G.sanitizeSettings({ others: 'show' }).others, 'show');
-  ['all', true, 1, null].forEach(v => assert.strictEqual(G.sanitizeSettings({ others: v }).others, 'hide'));
-  assert.ok(!G.hidesOtherNotes(S0()), 'no note chosen yet: every note shows the Open bar');
-  const one = G.setAutoOpen(S0(), 'note-1', true);
-  assert.ok(G.hidesOtherNotes(one));
-  assert.ok(!G.hidesOtherNotes(Object.assign({}, one, { others: 'show' })));
-  assert.notStrictEqual(G.definitionsKey(Object.assign({}, one, { others: 'show' })), G.definitionsKey(one), 'a change to save');
-});
-t('definitionsKey: only definitions count as unsaved changes, not which store order is in use', () => {
-  const S = G.addPreset(S0(), 'Willys', () => 'p_willys01').settings;
-  const k = G.definitionsKey(S);
-  assert.strictEqual(G.definitionsKey(G.setActivePreset(S, G.DEFAULT_PRESET)), k, 'switching the store order is not a change');
-  assert.notStrictEqual(G.definitionsKey(G.setOrder(S, ['pets'])), k);
-  assert.notStrictEqual(G.definitionsKey(G.addCategory(S, 'Costco').settings), k);
-  assert.notStrictEqual(G.definitionsKey(G.setAutoOpen(S, 'note-1', true)), k);
-  const c = JSON.parse(JSON.stringify(S)); c.custom.milk = 'dairy'; assert.notStrictEqual(G.definitionsKey(c), k);
-  const l = JSON.parse(JSON.stringify(S)); l.lang = 'sv'; assert.notStrictEqual(G.definitionsKey(l), k);
-  assert.strictEqual(G.sanitizeSettings({ height: { d: 600, m: 0 } }).height, undefined, 'drag sizes remembered by earlier versions are dropped');
-  const a = G.setAutoOpen(G.setAutoOpen(S0(), 'b', true), 'a', true), b = G.setAutoOpen(G.setAutoOpen(S0(), 'a', true), 'b', true);
-  assert.strictEqual(G.definitionsKey(a), G.definitionsKey(b), 'auto-open order does not matter');
+t('settings saved by the toolbar version (2.x) import cleanly: its own fields are dropped', () => {
+  const old = { v: 3, lang: 'sv', headings: false, az: true, splitCommas: true, custom: { 'havremjölk': 'dairy' },
+    cats: [{ id: 'u_garden01', name: 'Trädgård' }], presets: [{ id: 'p_default', name: '', order: ['dairy'] }, { id: 'p_lidl0001', name: 'Lidl', order: ['u_garden01'] }],
+    preset: 'p_lidl0001', autoOpen: ['3f2a8c1e-77b0-4c1d-9f43-1a2b3c4d5e6f'], others: 'show', height: { d: 600, m: 0 } };
+  const s = G.sanitizeSettings(old);
+  assert.strictEqual(s.autoOpen, undefined); assert.strictEqual(s.others, undefined); assert.strictEqual(s.height, undefined);
+  assert.strictEqual(s.preset, 'p_lidl0001'); assert.strictEqual(s.cats[0].name, 'Trädgård'); assert.strictEqual(s.custom['havremjölk'], 'dairy');
+  assert.strictEqual(s.presets[1].order[0], 'u_garden01'); assert.ok(s.splitCommas && s.az && !s.headings && s.lang === 'sv');
 });
 console.log(n + ' passed');

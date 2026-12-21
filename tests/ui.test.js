@@ -1,410 +1,477 @@
-// The real docs/index.html with all its scripts, in jsdom, behind a mock Standard Notes host.
+// The real docs/editor.html (and index.html) with all their scripts, in jsdom, behind a mock
+// Standard Notes host that saves like the real one (tests/helpers/page.js).
 const assert = require('assert');
 const fs = require('fs');
-const { boot, noteWith, sleep } = require('./helpers/page.js');
+const { boot, ready, noteWith, sleep } = require('./helpers/page.js');
 const fx = name => fs.readFileSync(__dirname + '/fixtures/super-' + name + '.json', 'utf8');
-const superNote = (fixture, title = 'Groceries', uuid = 'note-1') => noteWith(fx(fixture), title, { noteType: 'super' }, uuid);
-const NESTED_TEXT = 'Groceries\n- [ ] Pasta\n    - [ ] Penne\n    - [x] Tomato sauce\n- [x] Milk\n- [ ] Bananas\n        - [ ] Apples\nToilet paper\n';
-const plain = o => JSON.parse(JSON.stringify(o));
+const superNote = (fixture, title = 'Groceries') => noteWith(fx(fixture), title, { noteType: 'super' });
+const LIST = '- [ ] Pasta\n- [x] Milk\n- [ ] Bananas\n- [ ] Toilet paper\n';
 let passed = 0, failed = 0;
 
 async function test(name, fn) {
-  try { await fn(); passed++; console.log('ok   ' + name); }
+  let p;
+  try { p = await fn(); passed++; console.log('ok   ' + name); }
   catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + String(e.stack || e.message).split('\n').slice(0, 8).join('\n     ')); }
+  if (p && p.host) {
+    if (p.host.alerts.length) { failed++; console.log('FAIL ' + name + ': alert shown: ' + p.host.alerts.join(' | ')); }
+    if (p.errors.length) { failed++; console.log('FAIL ' + name + ': page errors: ' + p.errors.join(' | ').slice(0, 400)); }
+    p.close();
+  }
 }
-async function ready(opts) { const p = boot(opts); p.host.register(); await sleep(30); return p; }
-async function opened(opts) { const p = await ready(opts); p.click('openBtn'); await sleep(30); return p; }
-const rowFor = (p, itemText) => [...p.d.querySelectorAll('#itemRows li')].find(li => li.querySelector('.item').textContent === itemText);
+const open = text => ready({ note: noteWith(text) });
 
 (async () => {
-  // ---------------------------------------------------------------- collapsed by default
-  await test('starts collapsed: a 30px strip, the note is not read, no permission is asked', async () => {
-    const p = await ready({ note: noteWith('Milk\n') });
-    assert.strictEqual(p.$('strip').hidden, false); assert.strictEqual(p.$('panel').hidden, true);
-    assert.strictEqual(p.host.streams(), 0, 'no stream-context-item while collapsed');
-    assert.strictEqual(p.host.lastSize(), 30);
-    assert.strictEqual(p.text('openBtn').replace(/\s+/g, ' '), 'Grocery Sorter Open');
-    assert.deepStrictEqual(p.errors, []);
-    p.close();
+  // ---------------------------------------------------------------- opening a note
+
+  await test('opening a note shows it grouped by aisle and writes nothing', async () => {
+    const p = await open(LIST);
+    assert.deepStrictEqual(p.shown(), ['# Fruit & vegetables', '[ ] Bananas', '# Dairy & eggs', '[x] Milk', '# Pantry & canned goods', '[ ] Pasta', '# Household & cleaning', '[ ] Toilet paper']);
+    assert.strictEqual(p.text('count'), '3 left of 4');
+    assert.ok(p.$('notice').hidden, 'a plain checklist needs no notice');
+    await sleep(300);
+    assert.deepStrictEqual(p.writes(), []); assert.strictEqual(p.host.dataWrites(), 0);
+    return p;
   });
 
-  await test('Open reads the note (read-only) and shows it; Close collapses to the strip again', async () => {
-    const p = await opened({ note: noteWith('- [ ] Milk\n- [x] Eggs\nBananas\n', 'Groceries') });
-    assert.strictEqual(p.host.streams(), 1);
-    assert.strictEqual(p.$('panel').hidden, false); assert.strictEqual(p.$('fullBtn').hidden, false);
-    assert.strictEqual(p.text('noteName'), 'Groceries'); assert.strictEqual(p.text('noteMeta'), 'Text note · 3 items');
-    assert.strictEqual(p.$('sortBtn').disabled, false);
-    assert.ok(p.host.lastSize() > 30, 'panel height ' + p.host.lastSize());
-    p.click('closeBtn'); await sleep(10);
-    assert.strictEqual(p.$('strip').hidden, false); assert.strictEqual(p.host.lastSize(), 30);
-    assert.strictEqual(p.d.activeElement, p.$('openBtn'));
+  await test('a Super note (changed without converting) is read; the notice says it becomes a checklist on change', async () => {
+    const p = await ready({ note: superNote('nested-check') });
+    assert.ok(p.shown().includes('[ ] Penne') && p.shown().includes('[x] Tomato sauce'));
+    assert.match(p.text('noticeText'), /Super format/);
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
+  });
+
+  await test('headings and indentation: a notice before they go; the first change saves a flat checklist', async () => {
+    const p = await open('## Pasta night\n- [ ] Pasta\n    - [ ] Penne\n- [x] Milk\n');
+    assert.match(p.text('noticeText'), /indentation are removed/);
+    assert.deepStrictEqual(p.writes(), []);
+    p.add('Basil');
+    assert.strictEqual(p.host.text(), '- [ ] Pasta\n- [ ] Penne\n- [x] Milk\n- [ ] Basil\n');
+    assert.ok(p.$('notice').hidden, 'nothing left to warn about');
+    return p;
+  });
+
+  await test('content that is not a list (JSON that is not Super) is shown read-only and never changed', async () => {
+    const p = await open('{"some":"json"}');
+    assert.match(p.text('noticeText'), /can’t be read as a list/);
+    assert.ok(p.$('addForm').hidden);
+    p.add('Milk');
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
+  });
+
+  await test('"Prevent editing": read-only, menu actions off, nothing saved', async () => {
+    const p = await ready({ note: noteWith(LIST, 'Groceries', { appData: { 'org.standardnotes.sn': { locked: true } } }) });
+    assert.match(p.text('noticeText'), /Prevent editing/);
+    assert.ok(p.$('addForm').hidden);
+    assert.ok(p.row('Pasta').querySelector('.cb').disabled && p.row('Pasta').querySelector('.tx').disabled);
+    p.click(p.row('Pasta').querySelector('.cb'));
+    p.click('menuBtn');
+    ['text', 'uncheck', 'clear'].forEach(a => assert.ok(p.d.querySelector('#menu [data-act="' + a + '"]').disabled, a));
+    assert.ok(!p.d.querySelector('#menu [data-act="copy"]').disabled, 'copying is still fine');
+    assert.deepStrictEqual(p.writes(), []);
+    // unlocked elsewhere: editable again at once
+    p.host.edit(c => { c.appData['org.standardnotes.sn'].locked = false; });
+    assert.ok(!p.$('addForm').hidden && p.$('notice').hidden);
+    return p;
+  });
+
+  // ---------------------------------------------------------------- adding
+
+  await test('adding: saved at once as a Markdown checklist with a preview; the box is cleared for the next item', async () => {
+    const p = await open(LIST);
+    p.add('Oat milk');
+    const saved = p.host.saves[0][0].content;
+    assert.strictEqual(saved.text, LIST + '- [ ] Oat milk\n');
+    assert.strictEqual(saved.preview_plain, 'Pasta, Bananas, Toilet paper, Oat milk');
+    assert.ok(!('preview_html' in saved));
+    assert.strictEqual(p.$('addInput').value, '');
+    assert.strictEqual(p.toast(), 'Added Oat milk.');
+    assert.ok(p.row('Oat milk').classList.contains('flash'));
+    assert.deepStrictEqual(p.host.dataWrites(), 0);
+    return p;
+  });
+
+  await test('adding: duplicates are not added twice; a checked-off item is put back', async () => {
+    const p = await open(LIST);
+    p.add('  pasta ');
+    assert.strictEqual(p.toast(), 'Pasta is already on the list.');
+    assert.strictEqual(p.host.saves.length, 0);
+    p.add('MILK');
+    assert.strictEqual(p.toast(), 'Put Milk back on the list.');
+    assert.strictEqual(p.host.text(), '- [ ] Pasta\n- [ ] Milk\n- [ ] Bananas\n- [ ] Toilet paper\n');
+    return p;
+  });
+
+  await test('pasting several lines adds them all (checkboxes and bullets dropped); one line pastes normally', async () => {
+    const p = await open('');
+    assert.ok(p.d.querySelector('#list .empty'));
+    assert.ok(!p.paste('addInput', 'just one'), 'a single line is left to the browser');
+    assert.ok(p.paste('addInput', '- [ ] Eggs\n* Bread\n\n3. Shampoo\n'));
+    assert.strictEqual(p.host.text(), '- [ ] Eggs\n- [ ] Bread\n- [ ] Shampoo\n');
+    assert.strictEqual(p.toast(), 'Added 3 items.');
+    return p;
+  });
+
+  await test('the comma option splits added items and the note’s own lines', async () => {
+    const p = await ready({ note: noteWith('Milk, eggs; bread\n'), componentData: { settings: { splitCommas: true } } });
+    assert.deepStrictEqual(p.shown().filter(s => s[0] === '['), ['[ ] bread', '[ ] Milk', '[ ] eggs']);
+    p.add('salt, pepper');
+    assert.strictEqual(p.host.text(), '- [ ] Milk\n- [ ] eggs\n- [ ] bread\n- [ ] salt\n- [ ] pepper\n');
+    return p;
+  });
+
+  // ---------------------------------------------------------------- checking, editing, deleting
+
+  await test('checking off and back saves each time; checked items go last in their group', async () => {
+    const p = await open('- [ ] Milk\n- [ ] Cheese\n');
+    p.click(p.row('Milk').querySelector('.cb'));
+    assert.strictEqual(p.host.text(), '- [x] Milk\n- [ ] Cheese\n');
+    assert.deepStrictEqual(p.shown(), ['# Dairy & eggs', '[ ] Cheese', '[x] Milk']);
+    assert.strictEqual(p.row('Milk').querySelector('.cb').getAttribute('aria-checked'), 'true');
+    p.click(p.row('Milk').querySelector('.cb'));
+    assert.strictEqual(p.host.text(), '- [ ] Milk\n- [ ] Cheese\n');
+    assert.strictEqual(p.text('count'), '2 left of 2');
+    p.click(p.row('Milk').querySelector('.cb')); p.click(p.row('Cheese').querySelector('.cb'));
+    assert.strictEqual(p.text('count'), 'All done ✓');
+    return p;
+  });
+
+  await test('editing: Enter saves the new text, Escape cancels, an empty text removes the item', async () => {
+    const p = await open(LIST);
+    p.click(p.row('Pasta').querySelector('.tx'));
+    const box = p.d.querySelector('#list .ein');
+    assert.strictEqual(p.d.activeElement, box);
+    p.input(box, 'Penne pasta'); p.key(box, 'Enter');
+    assert.match(p.host.text(), /^- \[ \] Penne pasta$/m);
+    p.click(p.row('Bananas').querySelector('.tx'));
+    p.input('#list .ein', 'Plantains'); p.key('#list .ein', 'Escape');
+    assert.ok(p.row('Bananas'));
+    assert.strictEqual(p.host.saves.length, 1);
+    p.click(p.row('Toilet paper').querySelector('.tx'));
+    p.input('#list .ein', '  '); p.click('#list li.editing .btn.primary');
+    assert.ok(!/Toilet paper/.test(p.host.text()));
+    assert.strictEqual(p.toast(), 'Deleted Toilet paper.');
+    return p;
+  });
+
+  await test('editing: the category choice applies to the item everywhere (settings), not to the note', async () => {
+    const p = await open('- [ ] Spaghetti squash\n');
+    p.click(p.row('Spaghetti squash').querySelector('.tx'));
+    const sel = p.d.querySelector('#list .ecat');
+    assert.match(sel.options[0].textContent, /^Automatic: /);
+    p.change(sel, 'produce');
+    assert.strictEqual(p.host.settings().custom['spaghetti squash'], 'produce');
+    assert.strictEqual(p.host.saves.length, 0);
+    assert.ok(p.d.querySelector('#list li.editing'), 'still editing');
+    assert.strictEqual(p.d.querySelector('#list .gh .gname').textContent, 'Fruit & vegetables');
+    p.click('#list li.editing .btn.primary');
+    assert.strictEqual(p.host.saves.length, 0, 'text unchanged: nothing to save');
+    return p;
+  });
+
+  await test('Delete, then Undo puts it back where it was', async () => {
+    const p = await open(LIST);
+    p.click(p.row('Bananas').querySelector('.tx'));
+    p.click([...p.d.querySelectorAll('#list li.editing .btn')].find(b => b.textContent === 'Delete'));
+    assert.strictEqual(p.host.text(), '- [ ] Pasta\n- [x] Milk\n- [ ] Toilet paper\n');
+    assert.ok(!p.$('toastUndo').hidden);
+    p.click('toastUndo');
+    assert.strictEqual(p.host.text(), LIST);
+    assert.strictEqual(p.toast(), 'Undone.');
+    return p;
+  });
+
+  await test('menu: Remove checked items and Uncheck all, each with Undo', async () => {
+    const p = await open('- [x] Pasta\n- [x] Milk\n- [ ] Bananas\n');
+    p.menu('clear');
+    assert.strictEqual(p.host.text(), '- [ ] Bananas\n');
+    assert.strictEqual(p.toast(), 'Removed 2 checked items.');
+    p.click('toastUndo');
+    assert.strictEqual(p.host.text(), '- [x] Pasta\n- [x] Milk\n- [ ] Bananas\n');
+    p.menu('uncheck');
+    assert.strictEqual(p.host.text(), '- [ ] Pasta\n- [ ] Milk\n- [ ] Bananas\n');
+    assert.strictEqual(p.toast(), 'Unchecked 2 items.');
+    p.click('menuBtn');
+    assert.ok(p.d.querySelector('#menu [data-act="clear"]').disabled, 'nothing checked: nothing to remove');
+    return p;
+  });
+
+  await test('menu: Escape and a tap outside close it; arrow keys move through it', async () => {
+    const p = await open(LIST);
+    p.click('menuBtn');
+    assert.ok(!p.$('menu').hidden && p.$('menuBtn').getAttribute('aria-expanded') === 'true');
+    const first = p.d.activeElement;
+    p.key(first, 'ArrowDown');
+    assert.notStrictEqual(p.d.activeElement, first);
+    p.key(p.d.activeElement, 'Escape');
+    assert.ok(p.$('menu').hidden); assert.strictEqual(p.d.activeElement, p.$('menuBtn'));
+    p.click('menuBtn');
+    p.$('list').dispatchEvent(new p.w.MouseEvent('pointerdown', { bubbles: true }));
+    assert.ok(p.$('menu').hidden);
+    return p;
+  });
+
+  // ---------------------------------------------------------------- views and store orders
+
+  await test('"As written" shows the note’s order; the choice is saved', async () => {
+    const p = await open(LIST);
+    p.click('viewWritten');
+    assert.deepStrictEqual(p.shown(), ['[ ] Pasta', '[x] Milk', '[ ] Bananas', '[ ] Toilet paper']);
+    assert.strictEqual(p.host.settings().view, 'written');
+    assert.strictEqual(p.$('viewWritten').getAttribute('aria-pressed'), 'true');
+    assert.strictEqual(p.host.saves.length, 0);
+    return p;
+  });
+
+  await test('store orders: the picker shows with two or more and re-sorts the list', async () => {
+    const S = { presets: [{ id: 'p_default', name: '', order: ['produce', 'dairy'] }, { id: 'p_willys1', name: 'Willys', order: ['household', 'dairy', 'produce'] }], preset: 'p_default' };
+    const p = await ready({ note: noteWith(LIST), componentData: { settings: S } });
+    assert.ok(!p.$('presetMain').hidden);
+    assert.deepStrictEqual([...p.$('presetMain').options].map(o => o.textContent), ['Default', 'Willys']);
+    assert.strictEqual(p.shown()[0], '# Fruit & vegetables');
+    p.change('presetMain', 'p_willys1');
+    assert.strictEqual(p.shown()[0], '# Household & cleaning');
+    assert.strictEqual(p.host.settings().preset, 'p_willys1');
+    const one = await open(LIST);
+    assert.ok(one.$('presetMain').hidden, 'one store order: no picker');
+    one.close();
+    return p;
+  });
+
+  await test('without category headings, the list is still in store order', async () => {
+    const p = await ready({ note: noteWith(LIST), componentData: { settings: { headings: false } } });
+    assert.deepStrictEqual(p.shown(), ['[ ] Bananas', '[x] Milk', '[ ] Pasta', '[ ] Toilet paper']);
+    return p;
+  });
+
+  await test('skipped items are listed last, under Skipped', async () => {
+    const p = await ready({ note: noteWith(LIST), componentData: { settings: { custom: { 'toilet paper': 'skip' } } } });
+    assert.deepStrictEqual(p.shown().slice(-2), ['# Skipped', '[ ] Toilet paper']);
+    return p;
+  });
+
+  // ---------------------------------------------------------------- changes from elsewhere
+
+  await test('a change from elsewhere redraws the list; saves always build on the newest note', async () => {
+    const p = await open(LIST);
+    p.host.edit(c => { c.text = LIST + '- [ ] Coffee\n'; c.title = 'Saturday'; c.appData['org.standardnotes.sn'].pinned = true; });
+    assert.ok(p.row('Coffee'));
+    p.add('Tea');
+    const saved = p.host.saves[0][0].content;
+    assert.strictEqual(saved.text, LIST + '- [ ] Coffee\n- [ ] Tea\n');
+    assert.strictEqual(saved.title, 'Saturday', 'the newer title is kept');
+    assert.strictEqual(saved.appData['org.standardnotes.sn'].pinned, true, 'and the newer metadata');
+    return p;
+  });
+
+  await test('the same text coming back (sync, metadata) is not news: an item being edited stays open', async () => {
+    const p = await open(LIST);
+    p.click(p.row('Pasta').querySelector('.tx'));
+    p.host.edit(c => { c.appData['org.standardnotes.sn'].client_updated_at = 'later'; });
+    assert.ok(p.d.querySelector('#list li.editing'));
+    p.host.pushNote(Object.assign(JSON.parse(JSON.stringify(p.host.note)), { isMetadataUpdate: true }));
+    assert.ok(p.d.querySelector('#list li.editing'));
+    return p;
+  });
+
+  await test('a real change from elsewhere stops an edit in progress, and says so', async () => {
+    const p = await open(LIST);
+    p.click(p.row('Pasta').querySelector('.tx'));
+    p.host.edit(c => { c.text = '- [ ] Rice\n' + c.text.split('\n').slice(1).join('\n'); });
+    assert.ok(!p.d.querySelector('#list li.editing'));
+    assert.match(p.toast(), /changed somewhere else/);
+    assert.ok(p.row('Rice'));
+    return p;
+  });
+
+  await test('another note: a fresh start (no undo carried over), and saves go to that note', async () => {
+    const p = await open(LIST);
+    p.click(p.row('Bananas').querySelector('.tx'));
+    p.click([...p.d.querySelectorAll('#list li.editing .btn')].find(b => b.textContent === 'Delete'));
+    p.host.pushNote(noteWith('- [ ] Nails\n', 'Hardware', {}, 'note-2'));
+    assert.deepStrictEqual(p.shown().filter(s => s[0] === '['), ['[ ] Nails']);
+    assert.ok(p.$('toast').hidden);
+    p.add('Screws');
+    const last = p.host.saves[p.host.saves.length - 1][0];
+    assert.strictEqual(last.uuid, 'note-2');
+    assert.strictEqual(last.content.text, '- [ ] Nails\n- [ ] Screws\n');
+    return p;
+  });
+
+  // ---------------------------------------------------------------- the text sheet, copy, download
+
+  await test('Edit as text: saving replaces the list (with Undo); Cancel changes nothing', async () => {
+    const p = await open(LIST);
+    p.menu('text');
+    assert.strictEqual(p.$('textArea').value, LIST);
+    p.$('textArea').value = 'Eggs\n- [x] Flour\n';
+    p.click('textOk');
+    assert.strictEqual(p.host.text(), '- [ ] Eggs\n- [x] Flour\n');
+    assert.ok(p.$('textSheet').hidden);
+    p.click('toastUndo');
+    assert.strictEqual(p.host.text(), LIST);
+    p.menu('text'); p.$('textArea').value = 'Nothing'; p.click('textCancel');
+    assert.strictEqual(p.host.text(), LIST);
+    return p;
+  });
+
+  await test('Copy sorted list: Markdown and Super-ready HTML, with headings; by hand if the clipboard refuses', async () => {
+    const p = await open(LIST);
+    p.menu('copy');
+    const c = p.captured.copies[0];
+    assert.strictEqual(c['text/plain'], '## Fruit & vegetables\n- [ ] Bananas\n\n## Dairy & eggs\n- [x] Milk\n\n## Pantry & canned goods\n- [ ] Pasta\n\n## Household & cleaning\n- [ ] Toilet paper\n');
+    assert.match(c['text/html'], /<h2>Dairy &amp; eggs<\/h2>/);
+    assert.strictEqual(p.toast(), 'Sorted list copied.');
+    p.captured.clipboardOk = false;
+    p.menu('copy');
+    assert.ok(!p.$('textSheet').hidden);
+    assert.ok(p.$('textArea').readOnly && /## Dairy/.test(p.$('textArea').value));
+    assert.ok(p.$('textCancel').hidden);
+    p.click('textOk');
+    assert.ok(p.$('textSheet').hidden);
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
+  });
+
+  await test('Download sorted list: “Sorted <title> <date time>.md”', async () => {
+    const p = await open(LIST);
+    p.menu('download');
+    const dl = p.captured.downloads[0];
+    assert.match(dl.name, /^Sorted Groceries \d{4}-\d\d-\d\d \d\d\.\d\d\.md$/);
+    assert.match(await p.readBlob(dl.blob), /^## Fruit & vegetables\n- \[ \] Bananas/);
+    assert.match(p.toast(), /^Downloaded “Sorted Groceries/);
+    return p;
+  });
+
+  // ---------------------------------------------------------------- settings
+
+  await test('settings: saved at once, without touching the note; loaded on the next open', async () => {
+    const p = await open(LIST);
+    p.menu('cats');
+    assert.ok(!p.$('catSheet').hidden);
+    p.change('azChk', true);
+    assert.strictEqual(p.host.settings().az, true);
+    p.click('catDone');
+    assert.ok(p.$('catSheet').hidden);
+    assert.deepStrictEqual(p.writes(), []);
+    const again = await ready({ note: noteWith(LIST), componentData: p.host.componentData });
+    again.menu('cats');
+    assert.ok(again.$('azChk').checked);
+    again.close();
+    return p;
+  });
+
+  await test('Export and Import settings (moving them from the toolbar version)', async () => {
+    const p = await open(LIST);
+    p.menu('cats'); p.click('exportBtn');
+    assert.ok(p.$('textArea').readOnly);
+    assert.deepStrictEqual(JSON.parse(p.$('textArea').value).presets.length, 1);
+    p.click('textOk');
+    assert.strictEqual(p.captured.copies.length, 1);
+    p.menu('cats'); p.click('importBtn');
+    p.$('textArea').value = 'not settings';
+    p.click('textOk');
+    assert.match(p.text('textErr'), /isn’t settings text/);
+    const old = { v: 3, lang: 'en', custom: { 'oat milk': 'dairy' }, presets: [{ id: 'p_default', name: '', order: ['dairy'] }, { id: 'p_lidl0001', name: 'Lidl', order: ['household'] }], preset: 'p_lidl0001', autoOpen: ['x'], others: 'show' };
+    p.$('textArea').value = JSON.stringify(old);
+    p.click('textOk');
+    assert.strictEqual(p.toast(), 'Settings imported.');
+    assert.strictEqual(p.host.settings().preset, 'p_lidl0001');
+    assert.strictEqual(p.host.settings().autoOpen, undefined);
+    assert.ok(!p.$('presetMain').hidden);
+    assert.strictEqual(p.shown()[0], '# Household & cleaning');
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
+  });
+
+  await test('Items sheet: choosing a category re-sorts the list at once and is saved', async () => {
+    const p = await open('- [ ] Quinoa crackers\n- [ ] Milk\n');
+    p.menu('items');
+    assert.ok(!p.$('itemSheet').hidden);
+    const row = [...p.d.querySelectorAll('#itemRows li')].find(li => li.querySelector('.item').textContent === 'Quinoa crackers');
+    p.change(row.querySelector('select'), 'snacks');
+    assert.strictEqual(p.host.settings().custom['quinoa crackers'], 'snacks');
+    p.click('itemDone');
+    assert.ok(p.shown().includes('# Snacks, nuts & sweets'), p.shown().join(' | '));
+    return p;
+  });
+
+  await test('Escape closes an open sheet', async () => {
+    const p = await open(LIST);
+    p.menu('cats');
+    p.key(p.d.body, 'Escape');
+    assert.ok(p.$('catSheet').hidden);
+    return p;
+  });
+
+  // ---------------------------------------------------------------- language, waiting, demo
+
+  await test('Swedish: from the browser language, or chosen in the settings', async () => {
+    const p = await ready({ navLang: 'sv-SE', note: noteWith('- [ ] Mjölk\n- [ ] Bananer\n') });
+    assert.strictEqual(p.$('addInput').placeholder, 'Lägg till en vara');
+    assert.deepStrictEqual(p.shown(), ['# Frukt & grönt', '[ ] Bananer', '# Mejeri & ägg', '[ ] Mjölk']);
+    assert.strictEqual(p.text('count'), '2 kvar av 2');
+    p.menu('cats'); p.change('langSel', 'en');
+    assert.strictEqual(p.$('addInput').placeholder, 'Add an item');
+    assert.strictEqual(p.host.settings().lang, 'en');
+    return p;
+  });
+
+  await test('no note yet: nothing can be changed; after a while it says it is waiting', async () => {
+    const p = boot({ silent: true });
+    await sleep(30); p.host.register(); await sleep(60);
+    assert.ok(p.$('addInput').disabled);
+    await sleep(4200);
+    assert.match(p.text('noticeText'), /Waiting for Standard Notes/);
+    assert.ok(p.$('noticeBtn').hidden, 'inside Standard Notes: no demo button');
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
+  });
+
+  await test('opened on its own (or with ?demo): a demo list that saves nothing', async () => {
+    const p = boot({ framed: false });
+    await sleep(60);
+    assert.match(p.text('noticeText'), /^Demo/);
+    assert.ok(p.shown().length > 5);
+    p.add('Yoghurt');
+    assert.ok(p.row('Yoghurt'));
     assert.deepStrictEqual(p.writes(), []);
     p.close();
+    return null;
   });
 
-  // ---------------------------------------------------------------- reading items
-  await test('Super note: nested checkboxes flattened; paragraphs without checkboxes are items; title line dropped', async () => {
-    const p = await opened({ note: superNote('mixed-blocks', 'Groceries') });
-    assert.strictEqual(p.text('noteMeta'), 'Super note · 7 items · 1 not recognised');
-    p.click('sortBtn'); await sleep(10);
-    assert.deepStrictEqual(p.headings(), ['Bread & bakery', 'Dairy & eggs', 'Personal care & baby', 'Other']);
-    assert.strictEqual(p.d.querySelectorAll('#preview .box').length, 2, 'Milk and Eggs keep their checkboxes');
-    assert.strictEqual(p.d.querySelectorAll('#preview .box.on').length, 1);
-    assert.strictEqual(p.d.querySelectorAll('#preview .gap').length, 5, 'Bread, Butter, Soap, Shampoo, Call mom stay plain');
-    p.close();
-  });
+  // ---------------------------------------------------------------- index.html
 
-  await test('text note: indentation collapsed; Copy list puts Lexical HTML and Markdown on the clipboard', async () => {
-    const p = await opened({ note: noteWith(NESTED_TEXT, 'Groceries') });
-    p.click('sortBtn'); p.click('copyBtn'); await sleep(10);
-    const c = p.captured.copies[0];
-    assert.ok(c['text/html'].includes('<ul __lexicallisttype="check">'));
-    assert.strictEqual((c['text/html'].match(/aria-checked="true"/g) || []).length, 2);
-    assert.ok(c['text/plain'].startsWith('## Fruit & vegetables\n- [ ] Bananas\n- [ ] Apples\n\n## Dairy & eggs\n- [x] Milk'), c['text/plain']);
-    assert.ok(!/^[ \t]+/m.test(c['text/plain']), 'no indentation');
-    assert.ok(!c['text/plain'].includes('Groceries'), 'the repeated title line is not an item');
-    assert.match(p.text('hint'), /List copied/);
-    p.close();
-  });
-
-  await test('comma option: "milk, eggs; bread" becomes three items only when switched on', async () => {
-    const p = await opened({ note: noteWith('milk, eggs; bread\n') });
-    assert.strictEqual(p.text('noteMeta'), 'Text note · 1 item');
-    p.click('catBtn'); p.change('splitChk', true); p.click('catDone'); await sleep(5);
-    assert.strictEqual(p.text('noteMeta'), 'Text note · 3 items');
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- the Items bug
-  await test('Items: picking categories keeps the panel open and focused; nothing is written until Save', async () => {
-    const p = await opened({ note: noteWith('Milk\nxyzzy\nCall mom\nBananas\n') });
-    p.click('itemsBtn');
-    p.change(rowFor(p, 'xyzzy').querySelector('select'), 'pets');
-    assert.strictEqual(p.d.activeElement.getAttribute('data-key'), 'xyzzy', 'focus stays on the list you are editing');
-    p.change(rowFor(p, 'Call mom').querySelector('select'), 'skip');
-    p.change(rowFor(p, 'Milk').querySelector('select'), 'frozen');
-    assert.strictEqual(p.host.dataWrites(), 0, 'no settings write per click (each write makes Standard Notes close the panel)');
-    assert.strictEqual(p.$('saveBar').hidden, false);
-    assert.strictEqual(p.$('itemSheet').hidden, false, 'still editing');
-    p.click('itemDone');
-    assert.strictEqual(p.text('noteMeta'), 'Text note · 4 items · 1 skipped');
-    p.click('saveBtn'); await sleep(10);
-    assert.strictEqual(p.host.dataWrites(), 1, 'exactly one write');
-    assert.deepStrictEqual(p.host.componentData.settings.custom, { xyzzy: 'pets', 'call mom': 'skip', milk: 'frozen' });
-    assert.strictEqual(p.$('saveBar').hidden, true);
-    p.close();
-  });
-
-  await test('skip: a skipped item is left out of the copy', async () => {
-    const p = await opened({ note: noteWith('Milk\nCall mom\n') });
-    p.click('itemsBtn'); p.change(rowFor(p, 'Call mom').querySelector('select'), 'skip'); p.click('itemDone');
-    p.click('sortBtn'); p.click('copyBtn'); await sleep(5);
-    assert.strictEqual(p.captured.copies[0]['text/plain'], '## Dairy & eggs\nMilk\n');
-    p.close();
-  });
-
-  await test('Discard reverts every unsaved change and hides the save bar', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    p.click('catBtn');
-    p.$('newInput').value = 'Costco'; p.click('newAdd');
-    p.change('azChk', true);
-    assert.strictEqual(p.$('saveBar').hidden, false);
-    p.click('discardBtn'); await sleep(5);
-    assert.strictEqual(p.$('saveBar').hidden, true);
-    assert.ok(![...p.d.querySelectorAll('#cats .name')].some(x => x.textContent === 'Costco'));
-    assert.strictEqual(p.$('azChk').checked, false);
-    assert.strictEqual(p.host.dataWrites(), 0);
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- store orders (presets)
-  await test('store orders: create one per store, order them, pick one on the main panel, sync with Save', async () => {
-    const p = await opened({ note: noteWith('Milk\nBananas\nToilet paper\n') });
-    p.click('catBtn');
-    p.click('presetNew'); p.$('presetInput').value = 'Willys'; p.click('presetOk');
-    assert.strictEqual(p.$('presetSel').selectedOptions[0].textContent, 'Willys');
-    for (let i = 0; i < 12; i++) p.click(p.d.querySelector('#cats > li[data-id="household"] .up'));   // position 13 -> top
-    p.click('catDone');
-    assert.strictEqual(p.$('presetRow').hidden, false);
-    assert.deepStrictEqual([...p.$('presetMain').options].map(o => o.textContent), ['Default', 'Willys']);
-    p.click('sortBtn');
-    assert.deepStrictEqual(p.headings(), ['Household & cleaning', 'Fruit & vegetables', 'Dairy & eggs']);
-    p.change('presetMain', 'p_default'); await sleep(5);
-    assert.deepStrictEqual(p.headings(), ['Fruit & vegetables', 'Dairy & eggs', 'Household & cleaning'], 'the open copy follows the picked store');
-    p.click('saveBtn');
-    const stored = plain(p.host.componentData);
-    assert.deepStrictEqual(stored.settings.presets.map(x => x.name), ['', 'Willys']);
-    p.close();
-    // another device
-    const q = await opened({ componentData: stored, note: noteWith('Milk\nBananas\nToilet paper\n') });
-    q.change('presetMain', stored.settings.presets[1].id); q.click('sortBtn');
-    assert.deepStrictEqual(q.headings(), ['Household & cleaning', 'Fruit & vegetables', 'Dairy & eggs']);
-    assert.strictEqual(q.$('saveBar').hidden, true, 'picking a store is not an unsaved change');
-    q.close();
-  });
-
-  await test('store orders: rename and two-step delete; the last one cannot be deleted', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    p.click('catBtn');
-    assert.strictEqual(p.$('presetDelete').disabled, true);
-    p.click('presetNew'); p.$('presetInput').value = 'ICA'; p.click('presetOk');
-    p.click('presetNew'); p.$('presetInput').value = 'ica'; p.click('presetOk');
-    assert.match(p.text('presetErr'), /already in use/);
-    p.click('presetCancel');
-    p.click('presetRename'); assert.strictEqual(p.$('presetInput').value, 'ICA');
-    p.$('presetInput').value = 'ICA Maxi'; p.click('presetOk');
-    assert.strictEqual(p.$('presetSel').selectedOptions[0].textContent, 'ICA Maxi');
-    p.click('presetDelete'); assert.strictEqual(p.$('presetSel').options.length, 2, 'first tap only arms');
-    p.click('presetDelete'); assert.strictEqual(p.$('presetSel').options.length, 1);
-    assert.strictEqual(p.$('presetDelete').disabled, true);
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- custom categories
-  await test('custom categories: add (shared by every store order), assign items, rename, delete', async () => {
-    const p = await opened({ note: noteWith('- [ ] Toilet paper\n- [x] Milk\nBananas\n') });
-    p.click('catBtn');
-    p.click('presetNew'); p.$('presetInput').value = 'Willys'; p.click('presetOk');
-    p.$('newInput').value = '  Costco   bulk '; p.click('newAdd');
-    const mine = [...p.d.querySelectorAll('#cats > li')].map(li => li.getAttribute('data-id')).find(i => i.startsWith('u_'));
-    assert.ok(mine);
-    p.$('newInput').value = 'Dairy & eggs'; p.click('newAdd'); assert.match(p.text('newErr'), /already in use/);
-    p.click('catDone'); p.click('itemsBtn');
-    p.change(rowFor(p, 'Toilet paper').querySelector('select'), mine);
-    p.change(rowFor(p, 'Milk').querySelector('select'), mine);
-    p.click('itemDone'); p.click('sortBtn'); p.click('copyBtn'); await sleep(5);
-    assert.ok(p.captured.copies[0]['text/plain'].includes('## Costco bulk\n- [ ] Toilet paper\n- [x] Milk'));
-    p.change('presetMain', 'p_default'); await sleep(5);
-    assert.ok(p.headings().includes('Costco bulk'), 'the category exists in the other store order too');
-    p.click('catBtn'); p.click(p.d.querySelector('#cats > li[data-id="' + mine + '"] .edit'));
-    p.$('editInput').value = 'Warehouse'; p.click('editSave');
-    assert.ok(p.headings().includes('Warehouse'));
-    p.click(p.d.querySelector('#cats > li[data-id="' + mine + '"] .edit'));
-    p.click('editDelete'); p.click('editDelete');
-    p.click('catDone');
-    assert.deepStrictEqual(p.headings(), ['Fruit & vegetables', 'Dairy & eggs', 'Household & cleaning'], 'items fall back to the word list');
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- auto-open per note
-  await test('auto-open: tick it on one note, Save; that note opens by itself, other notes hide the plugin', async () => {
-    const A = noteWith('Milk\n', 'Groceries', {}, '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
-    const B = noteWith('Meeting notes\n', 'Work', {}, '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
-    const p = await opened({ note: A });
-    assert.strictEqual(p.$('autoRow').hidden, false); assert.strictEqual(p.$('autoChk').checked, false);
-    p.change('autoChk', true);
-    assert.strictEqual(p.$('saveBar').hidden, false);
-    assert.match(p.text('hint'), /only notes set to open automatically show Grocery Sorter/, 'says what happens to other notes');
-    p.click('saveBtn');
-    const stored = plain(p.host.componentData);
-    assert.deepStrictEqual(stored.settings.autoOpen, [A.uuid]);
-    assert.strictEqual(stored.settings.others, 'hide');
-    p.close();
-    const qa = await ready({ componentData: stored, note: A });
-    assert.strictEqual(qa.host.streams(), 1, 'reads the note only to learn which one it is');
-    assert.strictEqual(qa.$('panel').hidden, false, 'opened by itself');
-    assert.strictEqual(qa.$('autoChk').checked, true);
-    assert.ok(qa.d.activeElement === qa.d.body || qa.d.activeElement === null, 'an automatic open never takes keyboard focus');
-    qa.click('closeBtn'); await sleep(10);
-    assert.strictEqual(qa.$('strip').hidden, false, 'closed on a chosen note: the Open bar stays');
-    qa.close();
-    const qb = await ready({ componentData: stored, note: B });
-    assert.strictEqual(qb.$('panel').hidden, true); assert.strictEqual(qb.$('strip').hidden, true);
-    assert.deepStrictEqual(qb.host.sizes, [0], 'height 0 from the start: the Open bar never flashes');
-    assert.deepStrictEqual(qb.errors, []);
-    qb.close();
-  });
-
-  await test('other notes: "Show a small Open bar" keeps the bar there; the choice is saved with the settings', async () => {
-    const A = noteWith('Milk\n', 'Groceries', {}, 'note-a'), B = noteWith('Work\n', 'Work', {}, 'note-b');
-    const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, note: A });
-    p.click('catBtn');
-    assert.strictEqual(p.$('othersSel').value, 'hide');
-    p.change('othersSel', 'show');
-    p.click('catDone'); p.click('saveBtn');
-    const stored = plain(p.host.componentData);
-    assert.strictEqual(stored.settings.others, 'show');
-    p.close();
-    const q = await ready({ componentData: stored, note: B });
-    assert.strictEqual(q.$('strip').hidden, false); assert.strictEqual(q.host.lastSize(), 30);
-    q.close();
-  });
-
-  await test('auto-open: if the same panel is shown another note, it hides again (or collapses, with the Open bar shown)', async () => {
-    const A = noteWith('Milk\n', 'Groceries', {}, 'note-a'), B = noteWith('Work\n', 'Work', {}, 'note-b');
-    const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, note: A });
-    assert.strictEqual(p.$('panel').hidden, false);
-    p.host.pushNote(B); await sleep(10);
-    assert.strictEqual(p.$('panel').hidden, true); assert.strictEqual(p.$('strip').hidden, true);
-    assert.strictEqual(p.host.lastSize(), 0);
-    p.host.pushNote(A); await sleep(10);
-    assert.strictEqual(p.$('panel').hidden, false, 'and opens again on the chosen note');
-    p.close();
-    const q = await ready({ componentData: { settings: { autoOpen: ['note-a'], others: 'show' } }, note: A });
-    q.host.pushNote(B); await sleep(10);
-    assert.strictEqual(q.$('panel').hidden, true); assert.strictEqual(q.$('strip').hidden, false);
-    q.close();
-  });
-
-  await test('hidden: if the note never arrives, the Open bar comes back rather than staying hidden', async () => {
-    const p = await ready({ componentData: { settings: { autoOpen: ['note-a'] } }, silent: true });
-    assert.strictEqual(p.host.lastSize(), 0);
-    await sleep(3600);
-    assert.strictEqual(p.$('strip').hidden, false); assert.strictEqual(p.host.lastSize(), 30);
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- size
-  // jsdom has no layout, so everything is 140px tall at the smaller size, and full size is the
-  // 1200px asked for (in Standard Notes that gets cut to the room there is; the browser tests check it).
-  await test('full size: ⤢ uses the whole note area, ⤡ or Escape goes back; nothing is written', async () => {
-    const p = await opened({ note: noteWith('Milk\n') });
-    const small = p.host.lastSize(), btn = p.$('fullBtn');
-    assert.strictEqual(small, 140);
-    assert.strictEqual(btn.getAttribute('aria-pressed'), 'false'); assert.strictEqual(btn.getAttribute('aria-label'), 'Use the whole note area');
-    p.click('fullBtn');
-    assert.strictEqual(p.host.lastSize(), 1200);
-    assert.ok(p.$('app').classList.contains('full'));
-    assert.strictEqual(btn.getAttribute('aria-pressed'), 'true'); assert.strictEqual(btn.getAttribute('aria-label'), 'Back to the smaller panel');
-    p.click('fullBtn');
-    assert.strictEqual(p.host.lastSize(), small); assert.ok(!p.$('app').classList.contains('full'));
-    p.click('fullBtn'); p.key(p.d.body, 'Escape');
-    assert.strictEqual(p.host.lastSize(), small, 'Escape goes back');
-    assert.strictEqual(p.d.activeElement, btn);
-    assert.strictEqual(p.$('grab'), null, 'no drag handle any more');
-    assert.strictEqual(p.host.dataWrites(), 0, 'sizes are never written to the settings');
-    p.close();
-  });
-
-  await test('full size: Categories and Items use the whole note area; Escape closes the screen first', async () => {
-    const p = await opened({ note: noteWith('Milk\nxyzzy\n') });
-    const small = p.host.lastSize();
-    p.click('catBtn'); assert.strictEqual(p.host.lastSize(), 1200);
-    p.key('catDone', 'Escape');
-    assert.strictEqual(p.$('catSheet').hidden, true); assert.strictEqual(p.host.lastSize(), small);
-    p.click('itemsBtn'); assert.strictEqual(p.host.lastSize(), 1200);
-    p.click('itemDone'); assert.strictEqual(p.host.lastSize(), small);
-    p.click('fullBtn'); p.click('catBtn'); p.click('catDone');
-    assert.strictEqual(p.host.lastSize(), 1200, 'still full: the button is on');
-    p.close();
-  });
-
-  await test('full size: closing the panel ends it; Swedish labels', async () => {
-    const p = await opened({ navLang: 'sv-SE', note: noteWith('Mjölk\n') });
-    const small = p.host.lastSize();
-    assert.strictEqual(p.$('fullBtn').getAttribute('aria-label'), 'Använd hela anteckningsytan');
-    p.click('fullBtn');
-    assert.strictEqual(p.$('fullBtn').title, 'Tillbaka till den mindre panelen');
-    p.click('closeBtn'); assert.strictEqual(p.host.lastSize(), 30);
-    p.click('openBtn'); await sleep(10);
-    assert.strictEqual(p.host.lastSize(), small); assert.strictEqual(p.$('fullBtn').getAttribute('aria-pressed'), 'false');
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- the copy
-  await test('make sorted copy: title "Sorted <name> <timestamp>", download as .md with that name', async () => {
-    const p = await opened({ note: superNote('nested-check', 'Groceries: week 50') });
-    p.click('sortBtn');
-    assert.match(p.$('titleInput').value, /^Sorted Groceries: week 50 \d{4}-\d{2}-\d{2} \d{2}\.\d{2}$/);
-    p.click('downloadBtn'); await sleep(5);
-    assert.match(p.captured.downloads[0].name, /^Sorted Groceries- week 50 \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.md$/);
-    const body = await p.readBlob(p.captured.downloads[0].blob);
-    assert.ok(body.startsWith('## Fruit & vegetables\n- [ ] Basil\n\n## Dairy & eggs\n- [x] Cheese\n'), body);
-    p.$('titleInput').value = '   '; p.click('copyTitleBtn');
-    assert.match(p.captured.copies[0]['text/plain'], /^Sorted Groceries: week 50 /, 'an empty title falls back to the default');
-    p.close();
-  });
-
-  await test('copy fallback: when the browser refuses, the Markdown is shown for manual copying', async () => {
-    const p = await opened({ note: noteWith('- [ ] Milk\n') });
+  await test('index.html in the old toolbar: says to switch; copies the settings that version kept', async () => {
+    const old = { v: 3, lang: 'sv', presets: [{ id: 'p_default', name: '', order: [] }, { id: 'p_ica00001', name: 'ICA', order: [] }], preset: 'p_ica00001', autoOpen: [] };
+    const p = await ready({ page: 'index.html', componentData: { settings: old } });
+    assert.ok(!p.$('mig').hidden && p.$('site').hidden);
+    assert.strictEqual(p.d.documentElement.lang, 'sv', 'in the language that version used');
+    p.click('copyBtn');
+    assert.deepStrictEqual(JSON.parse(p.captured.copies[0]['text/plain']), old);
+    assert.match(p.text('msg'), /Importera inställningar/);
     p.captured.clipboardOk = false;
-    p.click('sortBtn'); p.click('copyBtn'); await sleep(10);
-    assert.strictEqual(p.$('manual').hidden, false);
-    assert.ok(p.$('manualText').value.includes('## Dairy & eggs\n- [ ] Milk'));
-    p.close();
+    p.click('copyBtn');
+    assert.ok(!p.$('manual').hidden && JSON.parse(p.$('manual').value).preset === 'p_ica00001');
+    assert.deepStrictEqual(p.writes(), []);
+    return p;
   });
 
-  await test('Swedish device: Swedish UI, "Sorterad" title, Swedish headings', async () => {
-    const p = await opened({ navLang: 'sv-SE', note: noteWith('- [ ] Mjölk\n- [x] Bananer\n', 'Veckohandling') });
-    assert.strictEqual(p.text('sortBtn'), 'Skapa sorterad kopia'); assert.strictEqual(p.text('noteMeta'), 'Textanteckning · 2 varor');
-    p.click('sortBtn'); p.click('copyBtn'); await sleep(5);
-    assert.match(p.$('titleInput').value, /^Sorterad Veckohandling /);
-    assert.ok(p.captured.copies[0]['text/plain'].startsWith('## Frukt & grönt\n- [x] Bananer\n\n## Mejeri & ägg\n- [ ] Mjölk'));
-    p.close();
+  await test('index.html with no saved settings says there is nothing to copy', async () => {
+    const p = await ready({ page: 'index.html' });
+    p.click('copyBtn');
+    assert.match(p.text('msg'), /no saved settings/);
+    return p;
   });
 
-  await test('options: headings off and A-Z within categories', async () => {
-    const p = await opened({ note: noteWith('- [ ] pears\n- [ ] apples\n- [ ] milk\n- [ ] butter\n') });
-    p.click('catBtn'); p.change('headsChk', false); p.change('azChk', true); p.click('catDone');
-    p.click('sortBtn'); p.click('copyBtn'); await sleep(5);
-    assert.strictEqual(p.captured.copies[0]['text/plain'], '- [ ] apples\n- [ ] pears\n- [ ] butter\n- [ ] milk\n');
-    p.close();
-  });
-
-  // ---------------------------------------------------------------- robustness
-  await test('settings from the previous version load as they are, without asking to save', async () => {
-    const old = { settings: { v: 2, lang: 'sv', order: ['dairy', 'produce'], headings: true, az: false, custom: { xyzzy: 'pets' }, cats: [{ id: 'u_costco01', name: 'Costco' }], height: { d: 500, m: 0 } } };
-    const p = await opened({ componentData: old, note: noteWith('Mjölk\nBananer\nxyzzy\n') });
-    assert.strictEqual(p.$('saveBar').hidden, true);
-    p.click('sortBtn');
-    assert.deepStrictEqual(p.headings(), ['Mejeri & ägg', 'Frukt & grönt', 'Husdjur']);
-    p.close();
-  });
-
-  await test('note updates: same note refreshes but keeps your edited title; a new note resets; metadata ignored', async () => {
-    const p = await opened({ note: noteWith('- [ ] Milk\n', 'Groceries') });
-    p.click('sortBtn'); p.$('titleInput').value = 'Edited title';
-    p.host.pushNote(noteWith('- [ ] Milk\n- [ ] Bananas\n', 'Groceries')); await sleep(10);
-    assert.strictEqual(p.$('titleInput').value, 'Edited title'); assert.strictEqual(p.d.querySelectorAll('#preview li').length, 2);
-    const meta = noteWith('- [ ] Milk\n', 'Groceries'); meta.isMetadataUpdate = true;
-    p.host.pushNote(meta); await sleep(10);
-    assert.strictEqual(p.d.querySelectorAll('#preview li').length, 2);
-    p.host.pushNote(noteWith('Eggs\n', 'Other', {}, 'note-2')); await sleep(10);
-    assert.strictEqual(p.$('result').hidden, true); assert.strictEqual(p.text('noteName'), 'Other');
-    p.host.pushNote(noteWith('', 'Other', {}, 'note-2')); await sleep(10);
-    assert.strictEqual(p.$('sortBtn').disabled, true); assert.strictEqual(p.text('noteMeta'), 'No items found in this note.');
-    p.close();
-  });
-
-  await test('unsupported notes disable Sort with a clear message', async () => {
-    let p = await opened({ note: noteWith('garbage', 'X', { noteType: 'super' }) });
-    assert.match(p.text('noteMeta'), /isn’t supported/); assert.strictEqual(p.$('sortBtn').disabled, true); p.close();
-    p = await opened({ note: noteWith('{"tasks":[1]}', 'Other plugin data') });
-    assert.match(p.text('noteMeta'), /isn’t supported/); p.close();
-  });
-
-  await test('THE GUARANTEE: a full session sends no save, create, delete or associate message', async () => {
-    const p = await opened({ note: superNote('mixed') });
-    p.click('sortBtn'); p.click('copyBtn'); p.click('copyTitleBtn'); p.click('downloadBtn');
-    p.click('catBtn'); p.$('newInput').value = 'Costco'; p.click('newAdd');
-    p.click('presetNew'); p.$('presetInput').value = 'ICA'; p.click('presetOk'); p.click('catDone');
-    p.click('itemsBtn'); p.change(p.d.querySelector('#itemRows select'), 'skip'); p.click('itemDone');
-    p.change('autoChk', true); p.click('saveBtn');
-    p.host.pushNote(superNote('flat-check')); await sleep(300);
-    assert.deepStrictEqual(p.writes(), [], [...new Set(p.host.sent.map(m => m.action))].join(', '));
-    assert.deepStrictEqual(p.errors, []);
-    p.close();
-  });
-
-  await test('standalone ?demo mode works without a host', async () => {
-    const p = boot({ query: '?demo', navLang: 'sv-SE' });
+  await test('index.html opened in a browser: the front page with the install link', async () => {
+    const p = boot({ page: 'index.html', framed: false });
     await sleep(30);
-    assert.strictEqual(p.$('panel').hidden, false);
-    assert.strictEqual(p.text('noteMeta'), 'Textanteckning · 9 varor · 1 känns inte igen');
-    p.click('sortBtn'); await sleep(5);
-    assert.strictEqual(p.d.querySelectorAll('#preview ul ul').length, 0);
-    assert.deepStrictEqual(p.errors, []);
+    assert.ok(!p.$('site').hidden && p.$('mig').hidden);
+    assert.strictEqual(p.text('extUrl'), 'https://plugins.example.test/grocery-sorter/ext.json');
     p.close();
-  });
-
-  await test('no host answer after opening: waiting message and "Try the demo"', async () => {
-    const p = boot({ note: noteWith('x\n') });
-    p.click('openBtn'); await sleep(3700);
-    assert.match(p.text('hint'), /Waiting for Standard Notes/);
-    assert.strictEqual(p.$('demoBtn').hidden, false);
-    p.click('demoBtn'); await sleep(10);
-    assert.strictEqual(p.$('sortBtn').disabled, false);
-    p.close();
+    return null;
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

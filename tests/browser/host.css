@@ -1,0 +1,14 @@
+/* The mock host's copy of Standard Notes' note view, as far as an editor plugin is concerned
+   (Tailwind's reset, _editor.scss, _modals.scss): the plugin's frame fills the note area.
+   An external file, so the desktop mode's security policy, which blocks inline styles, still lets it load. */
+*, ::before, ::after { box-sizing: border-box; border-width: 0; border-style: solid; border-color: #ddd; }
+iframe { display: block; vertical-align: middle; }
+html, body { height: 100%; margin: 0; font: 14px system-ui, sans-serif; }
+#root { display: flex; height: 100%; }
+.h-full { height: 100%; } .w-full { width: 100%; } .flex-grow { flex-grow: 1; } .bg-transparent { background-color: transparent; }
+.section.editor { display: flex; flex-direction: column; flex-grow: 1; overflow-y: hidden; }
+.content-title-bar { width: 100%; padding: 14px; border-bottom: 1px solid #ddd; font-weight: 600; }
+#editor-content { flex: 1; display: flex; position: relative; }
+#editor-content #editor-iframe { flex: 1; width: 100%; }
+.component-view { flex-grow: 1; display: flex; flex-direction: column; position: relative; }
+#paste { position: absolute; left: -9999px; width: 10px; height: 10px; }

@@ -1,5 +1,6 @@
-/* Grocery Sorter: the Items sheet. Choose the category of any item (including your own
-   categories), or skip it. Choices are kept in memory until you save. ctx is the shared context. */
+/* Grocery Sorter: the Items sheet. Choose the category of any item on the list (including your
+   own categories), or skip it. Choices apply to every list and are saved at once. ctx is the
+   shared context built in editor.js. */
 (function (root) {
   'use strict';
   var GS = root.GS = root.GS || {};

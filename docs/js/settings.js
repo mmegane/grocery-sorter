@@ -6,9 +6,9 @@
        cats:     [ { id: 'u_xxxx', name } ],                          your own categories
        presets:  [ { id: 'p_xxxx', name, order: [category ids] } ],   store orders (name '' = "Default")
        preset:   <id of the preset in use>,
-       autoOpen: [ <note uuid> ],                                     notes where the panel opens by itself
-       others:   'hide'|'show' }                                      what the other notes show, once a note is chosen
-   (Settings saved by earlier versions may also hold `height`, a remembered drag size; it is dropped.)
+       view:     'aisle'|'written' }                                  the list grouped by store order, or as written
+   (Settings saved by the earlier toolbar version may also hold autoOpen, others and height; they
+   are dropped.)
 
    Every mutator returns { ok, error?, settings, id? } (or new settings) and never changes its input. */
 (function (root) {
@@ -17,8 +17,8 @@
   var CATS = GS.CATS, DEFAULT_ORDER = GS.DEFAULT_ORDER, words = GS.tokenWords;
 
   var DEFAULT_PRESET = 'p_default';
-  var CAT_ID = /^u_[a-z0-9]{4,16}$/, PRESET_ID = /^p_[a-z0-9]{3,16}$/, NOTE_ID = /^[A-Za-z0-9-]{1,64}$/;
-  var MAX_PRESETS = 30, MAX_AUTO_OPEN = 500;
+  var CAT_ID = /^u_[a-z0-9]{4,16}$/, PRESET_ID = /^p_[a-z0-9]{3,16}$/;
+  var MAX_PRESETS = 30;
 
   var BUILTIN_NAMES = {};
   CATS.forEach(function (c) { BUILTIN_NAMES[words(c.en).join(' ')] = 1; BUILTIN_NAMES[words(c.sv).join(' ')] = 1; });
@@ -52,9 +52,9 @@
   function sanitizeSettings(raw) {
     raw = raw && typeof raw === 'object' ? raw : {};
     var s = { v: 3, lang: 'auto', headings: true, az: false, splitCommas: false,
-              custom: {}, cats: [], presets: [], preset: '', autoOpen: [], others: 'hide' };
+              custom: {}, cats: [], presets: [], preset: '', view: 'aisle' };
     if (raw.lang === 'en' || raw.lang === 'sv') s.lang = raw.lang;
-    if (raw.others === 'show') s.others = 'show';
+    if (raw.view === 'written') s.view = 'written';
     if (typeof raw.headings === 'boolean') s.headings = raw.headings;
     if (typeof raw.az === 'boolean') s.az = raw.az;
     if (typeof raw.splitCommas === 'boolean') s.splitCommas = raw.splitCommas;
@@ -86,22 +86,9 @@
         if (typeof v === 'string' && (valid[v] || v === 'skip')) s.custom[k] = v;
       });
     }
-
-    (Array.isArray(raw.autoOpen) ? raw.autoOpen : []).forEach(function (id) {
-      if (typeof id === 'string' && NOTE_ID.test(id) && s.autoOpen.indexOf(id) < 0) s.autoOpen.push(id);
-    });
-    if (s.autoOpen.length > MAX_AUTO_OPEN) s.autoOpen = s.autoOpen.slice(-MAX_AUTO_OPEN);
     return s;
   }
 
-  // What counts as a change that still has to be saved. Which store order is in use is session
-  // state and never makes the settings "unsaved".
-  function definitionsKey(S) {
-    var o = clone(S);
-    delete o.preset;
-    o.autoOpen = o.autoOpen.slice().sort();
-    return JSON.stringify(o);
-  }
 
   // ---------- presets ----------
   function activePreset(S) {
@@ -199,24 +186,11 @@
     return orderOf(S).map(function (id) { return { id: id, name: GS.catName(id, lang, S.cats), builtin: !!GS.CATS_BY_ID[id] }; });
   }
 
-  // ---------- per-note auto-open ----------
-  function isAutoOpen(S, noteId) { return !!noteId && S.autoOpen.indexOf(noteId) >= 0; }
-  // Notes not set to open automatically hide the plugin, once at least one note is set to (until
-  // then every note shows the Open bar, or there would be nowhere to start).
-  function hidesOtherNotes(S) { return S.others === 'hide' && S.autoOpen.length > 0; }
-  function setAutoOpen(S, noteId, on) {
-    if (typeof noteId !== 'string' || !NOTE_ID.test(noteId) || isAutoOpen(S, noteId) === !!on) return S;
-    var s = clone(S);
-    if (on) { s.autoOpen.push(noteId); if (s.autoOpen.length > MAX_AUTO_OPEN) s.autoOpen.shift(); }
-    else s.autoOpen = s.autoOpen.filter(function (x) { return x !== noteId; });
-    return s;
-  }
 
   GS.DEFAULT_PRESET = DEFAULT_PRESET;
-  GS.sanitizeSettings = sanitizeSettings; GS.definitionsKey = definitionsKey;
+  GS.sanitizeSettings = sanitizeSettings;
   GS.activePreset = activePreset; GS.orderOf = orderOf; GS.setOrder = setOrder; GS.resetOrder = resetOrder;
   GS.setActivePreset = setActivePreset; GS.addPreset = addPreset; GS.renamePreset = renamePreset; GS.deletePreset = deletePreset;
   GS.addCategory = addCategory; GS.renameCategory = renameCategory; GS.deleteCategory = deleteCategory; GS.categoryList = categoryList;
-  GS.isAutoOpen = isAutoOpen; GS.setAutoOpen = setAutoOpen; GS.hidesOtherNotes = hidesOtherNotes;
   if (typeof module === 'object' && module.exports) module.exports = GS;
 })(typeof self !== 'undefined' ? self : globalThis);
