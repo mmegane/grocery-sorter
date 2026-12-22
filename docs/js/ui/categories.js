@@ -1,5 +1,6 @@
 /* Grocery Sorter: the Categories sheet: store orders (presets), the category list with
-   drag-and-drop ordering, your own categories, panel size, and options. ctx is the shared context. */
+   drag-and-drop ordering, your own categories, options, and moving settings between plugins.
+   ctx is the shared context built in editor.js; ctx.update() and ctx.edit() save at once. */
 (function (root) {
   'use strict';
   var GS = root.GS = root.GS || {};
@@ -193,15 +194,8 @@
     el.forgetBtn.addEventListener('click', function () {
       armed(el.forgetBtn, function () { return t('forget', { n: Object.keys(ctx.S.custom).length }); }, function () { ctx.edit(function (s) { s.custom = {}; }); });
     });
-    el.sizeRemember.addEventListener('click', function () {
-      var h = ctx.layout.getUserHeight() || ctx.layout.currentHeight(), key = ctx.layout.formKey();
-      ctx.edit(function (s) { s.height[key] = h; });
-    });
-    el.sizeReset.addEventListener('click', function () {
-      var key = ctx.layout.formKey();
-      ctx.layout.setUserHeight(0);
-      ctx.edit(function (s) { s.height[key] = 0; });
-    });
+    el.exportBtn.addEventListener('click', function () { ctx.exportSettings(); });
+    el.importBtn.addEventListener('click', function () { ctx.importSettings(); });
 
     function render() { renderPresets(); renderList(); syncOptions(); }
     function open() { stopEdit(); stopPreset(); el.newErr.textContent = ''; render(); }

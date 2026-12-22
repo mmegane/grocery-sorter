@@ -3,198 +3,37 @@
 <head>
 <meta charset="utf-8">
 <!--
-  Grocery Sorter: a Standard Notes bottom-toolbar plugin.
-  Reads the note you are looking at (it never writes to it) and prepares a sorted copy of the
-  grocery list, grouped by store department, English + Swedish, in an order you choose.
-  Everything runs locally in this page: no network requests, no analytics.
-
-  Files: css/styles.css, js/words.js (the word list), js/*.js (logic), js/ui/*.js (screens),
-  js/app.js (wiring), js/vendor/component-relay.js (official Standard Notes library, AGPL-3.0).
-  The ?v= numbers make browsers fetch changed files: tools/vendor.js stamps them from ext.json.
+  Grocery Sorter: front page of the site, and what the retired toolbar version (2.x) now shows.
+  Versions 2.x were installed as a bottom-toolbar plugin whose address is this page. Inside
+  Standard Notes it now says that Grocery Sorter has become a note type (editor.html) and offers
+  to copy the settings that toolbar version kept, so they can be imported into the note type.
+  Opened in a browser, it is a short front page with the install link and the demo.
 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Grocery Sorter</title>
-<link rel="stylesheet" href="css/styles.css?v=2.1.0">
+<link rel="stylesheet" href="css/styles.css?v=3.0.0">
 </head>
-<body>
-<div class="app" id="app">
-
-  <!-- Collapsed: the plugin reads nothing and asks for no permission until it is opened. -->
-  <div class="strip" id="strip">
-    <button class="strip-btn" id="openBtn" type="button">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      <span class="strip-name" data-i="stripTitle"></span>
-      <span class="strip-act" data-i="open"></span>
-    </button>
+<body class="migrate">
+<div class="mig" id="mig" hidden>
+  <h1 data-i="migTitle"></h1>
+  <p data-i="migText"></p>
+  <div class="btnrow">
+    <button class="btn primary" id="copyBtn" type="button" data-i="migCopy"></button>
+    <button class="btn" id="howBtn" type="button" data-i="migHow"></button>
   </div>
-
-  <div class="panel" id="panel" hidden>
-    <div class="grab" id="grab" role="separator" aria-orientation="horizontal" tabindex="0" data-ia="resizeLabel" data-it="resizeLabel"><span class="pill"></span></div>
-
-    <div class="stage">
-      <main class="view" id="main">
-        <div class="inner" id="inner">
-          <div class="top">
-            <div class="note">
-              <div class="note-name" id="noteName"></div>
-              <div class="note-meta" id="noteMeta"></div>
-            </div>
-            <div class="top-actions">
-              <button class="btn" id="itemsBtn" type="button" aria-haspopup="dialog" data-i="items" disabled></button>
-              <button class="btn" id="catBtn" type="button" aria-haspopup="dialog" data-i="categories"></button>
-              <button class="icon" id="closeBtn" type="button" data-ia="close" data-it="close">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-              </button>
-            </div>
-          </div>
-
-          <div class="preset-row" id="presetRow" hidden>
-            <label class="lbl" for="presetMain" data-i="storeOrder"></label>
-            <select id="presetMain"></select>
-          </div>
-
-          <label class="auto-row" id="autoRow" hidden><input type="checkbox" id="autoChk"><span data-i="autoOpen"></span></label>
-
-          <div class="cta">
-            <button class="btn primary" id="sortBtn" type="button" disabled>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg>
-              <span data-i="makeCopy"></span>
-            </button>
-          </div>
-
-          <section class="result" id="result" hidden>
-            <div>
-              <label class="lbl" for="titleInput" data-i="newTitle"></label>
-              <div class="row2">
-                <input type="text" id="titleInput" spellcheck="false" autocomplete="off">
-                <button class="btn" id="copyTitleBtn" type="button" data-i="copyTitle"></button>
-              </div>
-            </div>
-            <div class="actions">
-              <button class="btn primary" id="copyBtn" type="button" data-i="copyList"></button>
-              <button class="btn" id="downloadBtn" type="button" data-i="download"></button>
-            </div>
-            <p class="how" data-i="how"></p>
-            <div class="preview" id="preview" tabindex="0"></div>
-            <div class="manual" id="manual" hidden>
-              <p data-i="copyFailed"></p>
-              <textarea id="manualText" readonly></textarea>
-            </div>
-          </section>
-
-          <div class="status"><span id="hint" role="status" aria-live="polite"></span><button class="link" id="demoBtn" type="button" hidden></button></div>
-        </div>
-      </main>
-
-      <section class="sheet" id="catSheet" role="dialog" aria-modal="true" aria-labelledby="catTitle" hidden>
-        <div class="sheet-head">
-          <h1 id="catTitle" data-i="orderTitle"></h1>
-          <button class="btn primary" id="catDone" type="button" data-i="done"></button>
-        </div>
-        <div class="sheet-body">
-          <div class="section first">
-            <h2 id="presetsTitle" data-i="presets"></h2>
-            <p class="help" data-i="presetHelp"></p>
-            <select id="presetSel" aria-labelledby="presetsTitle"></select>
-            <div class="btnrow tight">
-              <button class="btn" id="presetNew" type="button" data-i="presetNew"></button>
-              <button class="btn" id="presetRename" type="button" data-i="presetRename"></button>
-              <button class="btn" id="presetDelete" type="button"></button>
-            </div>
-            <div class="card" id="presetCard" hidden>
-              <h2 id="presetCardTitle"></h2>
-              <input type="text" id="presetInput" maxlength="40" spellcheck="false" autocomplete="off" data-ip="presetName" data-ia="presetName">
-              <div class="err" id="presetErr" role="alert"></div>
-              <div class="btnrow tight" style="margin-top:0">
-                <button class="btn primary" id="presetOk" type="button"></button>
-                <button class="btn" id="presetCancel" type="button" data-i="cancel"></button>
-              </div>
-            </div>
-          </div>
-
-          <p class="help" data-i="orderHelp"></p>
-          <ul class="cats" id="cats"></ul>
-
-          <div class="card" id="editCard" hidden>
-            <h2 data-i="editTitle"></h2>
-            <input type="text" id="editInput" maxlength="40" spellcheck="false" autocomplete="off" data-ia="catName">
-            <div class="err" id="editErr" role="alert"></div>
-            <div class="btnrow tight" style="margin-top:0">
-              <button class="btn primary" id="editSave" type="button" data-i="save"></button>
-              <button class="btn" id="editCancel" type="button" data-i="cancel"></button>
-              <button class="btn" id="editDelete" type="button"></button>
-            </div>
-          </div>
-
-          <div class="section">
-            <h2 data-i="newCat"></h2>
-            <div class="addrow">
-              <input type="text" id="newInput" maxlength="40" spellcheck="false" autocomplete="off" data-ip="catName" data-ia="catName">
-              <button class="btn" id="newAdd" type="button" data-i="add"></button>
-            </div>
-            <div class="err" id="newErr" role="alert"></div>
-          </div>
-
-          <div class="opts">
-            <label class="row"><span data-i="optLang"></span>
-              <select id="langSel"><option value="auto" data-i="langAuto"></option><option value="en">English</option><option value="sv">Svenska</option></select>
-            </label>
-            <label class="row check"><input type="checkbox" id="headsChk"><span data-i="optHeads"></span></label>
-            <label class="row check"><input type="checkbox" id="azChk"><span data-i="optAz"></span></label>
-            <label class="row check"><input type="checkbox" id="splitChk"><span data-i="optSplit"></span></label>
-          </div>
-
-          <div class="section">
-            <h2 data-i="panelSize"></h2>
-            <p class="help" data-i="sizeHelp"></p>
-            <div class="btnrow tight" style="margin-top:0">
-              <button class="btn" id="sizeRemember" type="button" data-i="rememberSize"></button>
-              <button class="btn" id="sizeReset" type="button" data-i="resetSize"></button>
-            </div>
-          </div>
-
-          <div class="btnrow">
-            <button class="btn" id="resetBtn" type="button"></button>
-            <button class="btn" id="forgetBtn" type="button"></button>
-          </div>
-        </div>
-      </section>
-
-      <section class="sheet" id="itemSheet" role="dialog" aria-modal="true" aria-labelledby="itemTitle" hidden>
-        <div class="sheet-head">
-          <h1 id="itemTitle" data-i="itemsTitle"></h1>
-          <button class="btn primary" id="itemDone" type="button" data-i="done"></button>
-        </div>
-        <div class="sheet-body">
-          <p class="help" data-i="itemsHelp"></p>
-          <label class="row check"><input type="checkbox" id="onlyUnknown"><span data-i="onlyUnknown"></span></label>
-          <ul class="rows" id="itemRows"></ul>
-        </div>
-      </section>
-    </div>
-
-    <div class="savebar" id="saveBar" hidden>
-      <span id="saveText" data-i="saveText"></span>
-      <button class="btn" id="discardBtn" type="button" data-i="discard"></button>
-      <button class="btn primary" id="saveBtn" type="button" data-i="saveBtn"></button>
-    </div>
-  </div>
+  <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  <textarea id="manual" readonly hidden aria-label="Settings"></textarea>
 </div>
-
-<script src="js/vendor/component-relay.js?v=2.1.0"></script>
-<script src="js/words.js?v=2.1.0"></script>
-<script src="js/classify.js?v=2.1.0"></script>
-<script src="js/notes.js?v=2.1.0"></script>
-<script src="js/sorter.js?v=2.1.0"></script>
-<script src="js/output.js?v=2.1.0"></script>
-<script src="js/settings.js?v=2.1.0"></script>
-<script src="js/i18n.js?v=2.1.0"></script>
-<script src="js/clipboard.js?v=2.1.0"></script>
-<script src="js/ui/layout.js?v=2.1.0"></script>
-<script src="js/ui/panel.js?v=2.1.0"></script>
-<script src="js/ui/categories.js?v=2.1.0"></script>
-<script src="js/ui/items.js?v=2.1.0"></script>
-<script src="js/app.js?v=2.1.0"></script>
+<div class="site" id="site" hidden>
+  <h1 data-i="siteTitle"></h1>
+  <p data-i="siteText"></p>
+  <p>Standard Notes → Preferences → Plugins → Install custom plugin: <code id="extUrl"></code></p>
+  <p><a class="btn primary" id="demoLink" href="editor.html?demo" data-i="demoBtn"></a></p>
+</div>
+<script src="js/vendor/component-relay.js?v=3.0.0"></script>
+<script src="js/i18n.js?v=3.0.0"></script>
+<script src="js/clipboard.js?v=3.0.0"></script>
+<script src="js/migrate.js?v=3.0.0"></script>
 </body>
 </html>

@@ -1,48 +1,19 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Mock Standard Notes host</title>
-<style>
-  html, body { height: 100%; margin: 0; font: 14px system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
-  #paste { flex: 1; min-height: 60px; overflow: auto; padding: 12px; outline: none; border-bottom: 1px solid #ccc; }
-  #bar { height: 24px; display: flex; align-items: center; padding: 0 8px; font: bold 12px system-ui; background: #eee; }
-  iframe { display: block; width: 100%; height: 100%; border: 0; }
-</style></head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/host.css"></head>
 <body>
-<!-- Stands in for the note editor; the toolbar plugin below takes space from it as it grows. -->
-<div id="paste" contenteditable="true"></div>
-<div id="editor-pane-component-stack">
-  <div id="bar">Grocery Sorter</div>
-  <div id="wrap"><iframe id="ed" sandbox="allow-scripts allow-top-navigation-by-user-activation allow-popups allow-modals allow-forms allow-downloads"></iframe></div>
+<div id="root">
+  <div class="section editor sn-component h-full">
+    <div class="content-title-bar" id="title">Groceries</div>
+    <div id="editor-content">
+      <div class="component-view">
+        <iframe id="editor-iframe" class="h-full w-full flex-grow bg-transparent" data-component-viewer-id="viewer-1" frameborder="0"
+          sandbox="allow-scripts allow-top-navigation-by-user-activation allow-popups allow-modals allow-forms allow-downloads"></iframe>
+      </div>
+    </div>
+    <textarea id="paste" aria-label="Paste here"></textarea>
+  </div>
 </div>
-<script>
-// Mimics Standard Notes' side of the component protocol for a bottom-toolbar ("editor-stack") plugin.
-window.__sent = []; window.__writes = []; window.__data = {}; window.__paste = null;
-var q = new URLSearchParams(location.search), ed = document.getElementById('ed'), wrap = document.getElementById('wrap');
-var streamMsg = null, note = null;
-try { window.__data = JSON.parse(q.get('data') || '{}'); } catch (e) { /* none */ }
-fetch('/fixture/' + (q.get('fixture') || 'text')).then(function (r) { return r.json(); }).then(function (n) { note = n; push(); });
-function toPlugin(m) { ed.contentWindow.postMessage(m, '*'); }
-function reply(orig, action, data) { toPlugin({ action: action, data: data, original: { messageId: orig.messageId } }); }
-function push() { if (streamMsg && note) reply(streamMsg, 'reply', { item: note }); }
-window.addEventListener('message', function (e) {
-  if (e.source !== ed.contentWindow) return;
-  var m = e.data; window.__sent.push(m.action);
-  if (/^(save|create|delete|associate|deassociate)/.test(m.action)) window.__writes.push(m.action);
-  if (m.action === 'stream-context-item') { streamMsg = m; push(); }
-  else if (m.action === 'set-component-data') window.__data = m.data.componentData;
-  else if (m.action === 'set-size') {   // the same thing Standard Notes does in ComponentViewer.handleSetSizeEvent
-    var d = m.data, w = typeof d.width === 'string' ? d.width : d.width + 'px', h = typeof d.height === 'string' ? d.height : d.height + 'px';
-    wrap.setAttribute('style', 'width:' + w + '; height:' + h + ';');
-  }
-});
-document.getElementById('paste').addEventListener('paste', function (e) {
-  window.__paste = { html: e.clipboardData.getData('text/html'), text: e.clipboardData.getData('text/plain') };
-  e.preventDefault();
-});
-ed.addEventListener('load', function () {
-  toPlugin({ action: 'component-registered', sessionKey: 'k1', componentData: window.__data,
-    data: { uuid: 'comp', environment: 'web', platform: 'web-desktop', activeThemeUrls: q.get('theme') ? [location.origin + '/theme.css'] : [] } });
-});
-ed.src = q.get('plugin');   // set last, so the load listener above always exists first
-</script>
+<script src="/host.js"></script>
 </body></html>

@@ -1,10 +1,12 @@
 {
-  "identifier": "io.github.YOURNAME.grocery-sorter-toolbar",
+  "identifier": "io.github.YOURNAME.grocery-sorter-notetype",
   "name": "Grocery Sorter",
   "content_type": "SN|Component",
-  "area": "editor-stack",
-  "version": "2.1.0",
-  "description": "Makes a sorted copy of a grocery list by store department (English and Swedish) with your own categories and store orders. Reads the note, never edits it.",
-  "url": "https://YOURNAME.github.io/grocery-sorter/index.html",
+  "area": "editor-editor",
+  "note_type": "task",
+  "file_type": "md",
+  "version": "3.0.0",
+  "description": "A note type for grocery lists: add items, check them off, and see them sorted by store department (English and Swedish) in the order of your store. Saves the note as a plain Markdown checklist.",
+  "url": "https://YOURNAME.github.io/grocery-sorter/editor.html",
   "latest_url": "https://YOURNAME.github.io/grocery-sorter/ext.json"
 }

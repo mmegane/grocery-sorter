@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!--
+  Grocery Sorter: a Standard Notes note type (editor plugin) for grocery lists.
+  The note holds a plain Markdown checklist ("- [ ] Milk"); this page shows it grouped by store
+  department (English + Swedish) in an order you choose, and lets you add, check off and edit items.
+  Everything runs locally in this page: no network requests, no analytics.
+
+  Files: css/styles.css, js/words.js (the word list), js/*.js (logic), js/ui/*.js (screens),
+  js/editor.js (wiring), js/vendor/component-relay.js (official Standard Notes library, AGPL-3.0).
+  The ?v= numbers make browsers fetch changed files: tools/vendor.js stamps them from ext.json.
+-->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Grocery Sorter</title>
+<link rel="stylesheet" href="css/styles.css?v=3.0.0">
+</head>
+<body class="editor">
+<div class="app" id="app">
+
+  <header class="bar">
+    <form class="add" id="addForm" autocomplete="off" novalidate>
+      <input type="text" id="addInput" maxlength="500" enterkeyhint="enter" autocomplete="off" autocapitalize="sentences" data-ip="addPlaceholder" data-ia="addPlaceholder">
+      <button class="btn primary" id="addBtn" type="submit" data-i="add"></button>
+    </form>
+    <div class="tools">
+      <div class="seg" role="group" id="viewSeg" data-ia="viewLabel">
+        <button type="button" id="viewAisle" aria-pressed="true" data-i="viewAisle"></button>
+        <button type="button" id="viewWritten" aria-pressed="false" data-i="viewWritten"></button>
+      </div>
+      <select id="presetMain" data-ia="storeOrder" data-it="storeOrder" hidden></select>
+      <span class="end">
+      <span class="count" id="count"></span>
+      <button class="icon" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" data-ia="more" data-it="more">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+      </button>
+      </span>
+    </div>
+    <p class="notice" id="notice" role="status" hidden><span id="noticeText"></span> <button class="link" id="noticeBtn" type="button" hidden></button></p>
+  </header>
+
+  <main class="list" id="list"></main>
+
+  <div class="menu" id="menu" role="menu" hidden>
+    <button type="button" role="menuitem" data-act="items" data-i="menuItems"></button>
+    <button type="button" role="menuitem" data-act="cats" data-i="menuCats"></button>
+    <button type="button" role="menuitem" data-act="text" data-i="menuText"></button>
+    <div class="sep" role="separator"></div>
+    <button type="button" role="menuitem" data-act="copy" data-i="menuCopy"></button>
+    <button type="button" role="menuitem" data-act="download" data-i="menuDownload"></button>
+    <div class="sep" role="separator"></div>
+    <button type="button" role="menuitem" data-act="uncheck" data-i="menuUncheck"></button>
+    <button type="button" role="menuitem" data-act="clear" data-i="menuClear"></button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toastText"></span><button class="link" id="toastUndo" type="button" data-i="undo" hidden></button></div>
+
+  <section class="sheet" id="catSheet" role="dialog" aria-modal="true" aria-labelledby="catTitle" hidden>
+    <div class="sheet-head">
+      <h1 id="catTitle" data-i="orderTitle"></h1>
+      <button class="btn primary" id="catDone" type="button" data-i="done"></button>
+    </div>
+    <div class="sheet-body">
+      <div class="section first">
+        <h2 id="presetsTitle" data-i="presets"></h2>
+        <p class="help" data-i="presetHelp"></p>
+        <select id="presetSel" aria-labelledby="presetsTitle"></select>
+        <div class="btnrow tight">
+          <button class="btn" id="presetNew" type="button" data-i="presetNew"></button>
+          <button class="btn" id="presetRename" type="button" data-i="presetRename"></button>
+          <button class="btn" id="presetDelete" type="button"></button>
+        </div>
+        <div class="card" id="presetCard" hidden>
+          <h2 id="presetCardTitle"></h2>
+          <input type="text" id="presetInput" maxlength="40" spellcheck="false" autocomplete="off" data-ip="presetName" data-ia="presetName">
+          <div class="err" id="presetErr" role="alert"></div>
+          <div class="btnrow tight" style="margin-top:0">
+            <button class="btn primary" id="presetOk" type="button"></button>
+            <button class="btn" id="presetCancel" type="button" data-i="cancel"></button>
+          </div>
+        </div>
+      </div>
+
+      <p class="help" data-i="orderHelp"></p>
+      <ul class="cats" id="cats"></ul>
+
+      <div class="card" id="editCard" hidden>
+        <h2 data-i="editTitle"></h2>
+        <input type="text" id="editInput" maxlength="40" spellcheck="false" autocomplete="off" data-ia="catName">
+        <div class="err" id="editErr" role="alert"></div>
+        <div class="btnrow tight" style="margin-top:0">
+          <button class="btn primary" id="editSave" type="button" data-i="save"></button>
+          <button class="btn" id="editCancel" type="button" data-i="cancel"></button>
+          <button class="btn" id="editDelete" type="button"></button>
+        </div>
+      </div>
+
+      <div class="section">
+        <h2 data-i="newCat"></h2>
+        <div class="addrow">
+          <input type="text" id="newInput" maxlength="40" spellcheck="false" autocomplete="off" data-ip="catName" data-ia="catName">
+          <button class="btn" id="newAdd" type="button" data-i="add"></button>
+        </div>
+        <div class="err" id="newErr" role="alert"></div>
+      </div>
+
+      <div class="opts">
+        <label class="row"><span data-i="optLang"></span>
+          <select id="langSel"><option value="auto" data-i="langAuto"></option><option value="en">English</option><option value="sv">Svenska</option></select>
+        </label>
+        <label class="row check"><input type="checkbox" id="headsChk"><span data-i="optHeads"></span></label>
+        <label class="row check"><input type="checkbox" id="azChk"><span data-i="optAz"></span></label>
+        <label class="row check"><input type="checkbox" id="splitChk"><span data-i="optSplit"></span></label>
+      </div>
+
+      <div class="btnrow">
+        <button class="btn" id="resetBtn" type="button"></button>
+        <button class="btn" id="forgetBtn" type="button"></button>
+      </div>
+
+      <div class="section">
+        <h2 data-i="moveTitle"></h2>
+        <p class="help" data-i="moveHelp"></p>
+        <div class="btnrow tight">
+          <button class="btn" id="exportBtn" type="button" data-i="exportBtn"></button>
+          <button class="btn" id="importBtn" type="button" data-i="importBtn"></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sheet" id="itemSheet" role="dialog" aria-modal="true" aria-labelledby="itemTitle" hidden>
+    <div class="sheet-head">
+      <h1 id="itemTitle" data-i="itemsTitle"></h1>
+      <button class="btn primary" id="itemDone" type="button" data-i="done"></button>
+    </div>
+    <div class="sheet-body">
+      <p class="help" data-i="itemsHelp"></p>
+      <label class="row check"><input type="checkbox" id="onlyUnknown"><span data-i="onlyUnknown"></span></label>
+      <ul class="rows" id="itemRows"></ul>
+    </div>
+  </section>
+
+  <!-- One sheet for text: editing the list as text, copying by hand, and moving settings. -->
+  <section class="sheet" id="textSheet" role="dialog" aria-modal="true" aria-labelledby="textTitle" hidden>
+    <div class="sheet-head">
+      <h1 id="textTitle"></h1>
+      <button class="btn" id="textCancel" type="button" data-i="cancel"></button>
+      <button class="btn primary" id="textOk" type="button"></button>
+    </div>
+    <div class="sheet-body text-body">
+      <p class="help" id="textHelp"></p>
+      <textarea id="textArea" spellcheck="false" autocomplete="off" autocapitalize="off" aria-labelledby="textTitle"></textarea>
+      <div class="err" id="textErr" role="alert"></div>
+    </div>
+  </section>
+</div>
+
+<script src="js/vendor/component-relay.js?v=3.0.0"></script>
+<script src="js/words.js?v=3.0.0"></script>
+<script src="js/classify.js?v=3.0.0"></script>
+<script src="js/notes.js?v=3.0.0"></script>
+<script src="js/sorter.js?v=3.0.0"></script>
+<script src="js/output.js?v=3.0.0"></script>
+<script src="js/settings.js?v=3.0.0"></script>
+<script src="js/i18n.js?v=3.0.0"></script>
+<script src="js/clipboard.js?v=3.0.0"></script>
+<script src="js/listdoc.js?v=3.0.0"></script>
+<script src="js/ui/list.js?v=3.0.0"></script>
+<script src="js/ui/categories.js?v=3.0.0"></script>
+<script src="js/ui/items.js?v=3.0.0"></script>
+<script src="js/editor.js?v=3.0.0"></script>
+</body>
+</html>
